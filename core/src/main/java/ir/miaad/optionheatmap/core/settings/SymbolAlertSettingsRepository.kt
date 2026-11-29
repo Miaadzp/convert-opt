@@ -29,15 +29,18 @@ object SymbolAlertSettingsRepository {
         val restored = LinkedHashMap<String, SymbolAlertSettings>()
         prefs.all.keys.filter { it.startsWith(PREFIX) }.forEach { key ->
             val suffix = key.removePrefix(PREFIX)
-            val separator = suffix.lastIndexOf('_')
-            if (separator <= 0) return@forEach
-            val insCode = suffix.substring(0, separator)
-            val output = suffix.substring(separator + 1)
+            val output = when {
+                suffix.endsWith("_system_notification") -> "system_notification"
+                suffix.endsWith("_in_app") -> "in_app"
+                else -> return@forEach
+            }
+            val suffixLength = if (output == "system_notification") "_system_notification".length else "_in_app".length
+            val insCode = suffix.dropLast(suffixLength)
+            if (insCode.isBlank()) return@forEach
             val current = restored[insCode] ?: SymbolAlertSettings()
             restored[insCode] = when (output) {
                 "in_app" -> current.copy(inAppEnabled = prefs.getBoolean(key, true))
-                "system_notification" -> current.copy(systemNotificationEnabled = prefs.getBoolean(key, true))
-                else -> current
+                else -> current.copy(systemNotificationEnabled = prefs.getBoolean(key, true))
             }
         }
         mutableSettings.value = restored

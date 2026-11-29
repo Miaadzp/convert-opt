@@ -1,6 +1,9 @@
 package ir.miaad.optionheatmap.monitoroption
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -35,6 +38,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.getDistance
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -102,7 +108,8 @@ fun MonitorScreen(
     timerActive: Boolean = false,
     onClearAllAlerts: () -> Unit = {},
     onSettingsClick: () -> Unit = {},
-    onHistoryClick: () -> Unit = {}
+    onHistoryClick: () -> Unit = {},
+    onSymbolLongPress: (MonitorRow) -> Unit = {}
 ) {
     Column(Modifier.fillMaxSize().background(MonitorColors.Dark)) {
         TopBar(onSettingsClick, onHistoryClick)
@@ -114,7 +121,9 @@ fun MonitorScreen(
             }
         } else {
             LazyColumn(Modifier.weight(1f)) {
-                itemsIndexed(rows) { index, row -> MonitorRowView(row, striped = index % 2 == 1) }
+                itemsIndexed(rows, key = { _, row -> row.insCode.ifBlank { row.symbol } }) { index, row ->
+                    MonitorRowView(row, striped = index % 2 == 1, onLongPress = { onSymbolLongPress(row) })
+                }
             }
         }
     }
@@ -196,9 +205,31 @@ private fun RowScope.Cell(weight: Float, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun MonitorRowView(row: MonitorRow, striped: Boolean) {
+private fun MonitorRowView(row: MonitorRow, striped: Boolean, onLongPress: () -> Unit) {
     val bg = if (striped) MonitorColors.Light else MonitorColors.Dark
-    Row(Modifier.fillMaxWidth().background(bg).padding(horizontal = 6.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().pointerInput(row.insCode) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                val timedOut = withTimeoutOrNull(2_000L) {
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id }
+                        if (change == null || !change.pressed) return@withTimeoutOrNull false
+                        if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                            return@withTimeoutOrNull false
+                        }
+                    }
+                    false
+                } == null
+                if (timedOut) {
+                    onLongPress()
+                    waitForUpOrCancellation()
+                }
+            }
+        }.background(bg).padding(horizontal = 6.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Cell(W_SYM) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

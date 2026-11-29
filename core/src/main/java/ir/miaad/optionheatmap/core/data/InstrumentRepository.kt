@@ -31,7 +31,7 @@ class InstrumentRepository(private val api: TsetmcApi = TsetmcApi()) {
         var generalError: Exception? = null
         var optionError: Exception? = null
         val generalHits = try {
-            api.searchInstruments(query.trim().replace('ي', 'ی').replace('ك', 'ک'))
+            api.searchInstruments(query.trim().replace('ي', 'ی').replace('ك', 'ک')).filterNot(::isOptionContractHit)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -81,6 +81,9 @@ class InstrumentRepository(private val api: TsetmcApi = TsetmcApi()) {
             }
         }
     }
+
+    private fun isOptionContractHit(hit: InstrumentSearchHit): Boolean =
+        normalizeForSearch(hit.fullName).startsWith("اختیار")
 
     private fun relevanceRank(hit: InstrumentSearchHit, query: String): Int {
         val symbol = normalizeForSearch(hit.symbol)

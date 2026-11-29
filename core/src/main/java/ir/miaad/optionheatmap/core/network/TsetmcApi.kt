@@ -48,7 +48,7 @@ class TsetmcApi {
                 val ticker = firstNonBlank(row, "lVal18AFC", "lva", "symbol")
                 val fullName = firstNonBlank(row, "lVal30", "lvc", "name")
                 // ابزارهای عمومی از این مسیر می‌آیند؛ قراردادهای اختیار جداگانه دریافت می‌شوند.
-                if (code.isNotEmpty() && ticker.isNotEmpty() && !isOptionContractName(fullName)) {
+                if (code.isNotEmpty() && ticker.isNotEmpty()) {
                     add(InstrumentSearchHit(code, ticker, fullName))
                 }
             }
@@ -84,11 +84,6 @@ class TsetmcApi {
                 }
             }
         }
-    }
-
-    private fun isOptionContractName(name: String): Boolean {
-        val normalized = normalizeOptionText(name)
-        return normalized.startsWith("اختیار") || OPTION_NAME_REGEX.containsMatchIn(normalized)
     }
 
     private fun normalizeOptionText(value: String): String = value

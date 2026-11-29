@@ -1,5 +1,7 @@
 package ir.miaad.optionheatmap
 
+import android.content.Intent
+import android.provider.Settings
 import ir.miaad.optionheatmap.core.alerts.AlertCenter
 import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
 import androidx.compose.foundation.background
@@ -31,12 +33,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ir.miaad.optionheatmap.core.notifications.AlertNotificationManager
 import ir.miaad.optionheatmap.core.settings.AppSettings
 import ir.miaad.optionheatmap.core.settings.SettingsRepository
 import ir.miaad.optionheatmap.monitoroption.AlertHistoryScreen
@@ -63,6 +67,7 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
     var settingsOpen by remember { mutableStateOf(false) }
     var historyOpen by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var appResumed by remember { mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
     DisposableEffect(lifecycleOwner) {
@@ -80,6 +85,7 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
     val alerts by AlertCenter.visibleAlerts.collectAsStateWithLifecycle()
     val history by AlertCenter.history.collectAsStateWithLifecycle()
     val snapshots by MonitorDataStore.snapshots.collectAsStateWithLifecycle()
+    val notificationStatus = remember(context, appResumed) { AlertNotificationManager.status(context) }
     val rows = remember(snapshots) { snapshots.map { it.toMonitorRow() } }
 
     LaunchedEffect(settings.visibleAlertCount) {
@@ -103,6 +109,14 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
                         when {
                             settingsOpen -> SettingsScreen(
                                 settings = settings,
+                                notificationStatus = notificationStatus,
+                                onOpenNotificationSettings = {
+                                    val intent = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
+                                        putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                        putExtra(Settings.EXTRA_CHANNEL_ID, AlertNotificationManager.CHANNEL_ID)
+                                    }
+                                    context.startActivity(intent)
+                                },
                                 onSave = { updated -> scope.launch { SettingsRepository.save(updated); settingsOpen = false } },
                                 onClose = { settingsOpen = false }
                             )

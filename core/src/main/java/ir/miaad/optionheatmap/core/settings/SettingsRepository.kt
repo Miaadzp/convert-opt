@@ -3,6 +3,7 @@ package ir.miaad.optionheatmap.core.settings
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
@@ -26,6 +27,11 @@ object SettingsRepository {
     private val countKey = intPreferencesKey("visible_alert_count")
     private val fontKey = floatPreferencesKey("alert_font_sp")
     private val animationKey = intPreferencesKey("alert_animation_duration_ms")
+    private val notificationsKey = booleanPreferencesKey("notifications_enabled")
+    private val queueBuyKey = booleanPreferencesKey("notify_queue_buy_drop")
+    private val queueSellKey = booleanPreferencesKey("notify_queue_sell_drop")
+    private val queueGoneKey = booleanPreferencesKey("notify_queue_gone")
+    private val volumeSpikeKey = booleanPreferencesKey("notify_volume_spike")
 
     fun initialize(context: Context) {
         if (store == null) synchronized(this) {
@@ -40,7 +46,9 @@ object SettingsRepository {
                 AppSettings(
                     p[shortKey] ?: 10.0, p[peakKey] ?: 20.0, p[volumeKey] ?: 3.0,
                     p[cooldownKey] ?: 30_000L, (p[countKey] ?: 5).coerceIn(1, 5),
-                    p[fontKey] ?: 10f, p[animationKey] ?: 1_500
+                    p[fontKey] ?: 10f, p[animationKey] ?: 1_500,
+                    p[notificationsKey] ?: true, p[queueBuyKey] ?: true,
+                    p[queueSellKey] ?: true, p[queueGoneKey] ?: true, p[volumeSpikeKey] ?: true
                 )
             }
 
@@ -53,6 +61,11 @@ object SettingsRepository {
             p[countKey] = value.visibleAlertCount.coerceIn(1, 5)
             p[fontKey] = value.alertFontSp.coerceIn(8f, 14f)
             p[animationKey] = value.alertAnimationDurationMs.coerceIn(500, 5_000)
+            p[notificationsKey] = value.notificationsEnabled
+            p[queueBuyKey] = value.notifyQueueBuyDrop
+            p[queueSellKey] = value.notifyQueueSellDrop
+            p[queueGoneKey] = value.notifyQueueGone
+            p[volumeSpikeKey] = value.notifyVolumeSpike
         }
     }
 }

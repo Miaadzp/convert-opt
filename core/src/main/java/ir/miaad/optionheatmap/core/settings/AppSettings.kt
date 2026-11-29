@@ -9,7 +9,12 @@ data class AppSettings(
     val cooldownMs: Long = 30_000L,
     val visibleAlertCount: Int = 5,
     val alertFontSp: Float = 10f,
-    val alertAnimationDurationMs: Int = 1_500
+    val alertAnimationDurationMs: Int = 1_500,
+    val notificationsEnabled: Boolean = true,
+    val notifyQueueBuyDrop: Boolean = true,
+    val notifyQueueSellDrop: Boolean = true,
+    val notifyQueueGone: Boolean = true,
+    val notifyVolumeSpike: Boolean = true
 ) {
     fun toAlertConfig() = AlertConfig(dropShortPct, dropPeakPct, volumeMultiple, cooldownMs)
 }

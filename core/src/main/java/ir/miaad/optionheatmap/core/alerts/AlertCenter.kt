@@ -4,25 +4,44 @@ import android.content.Context
 import android.os.SystemClock
 import ir.miaad.optionheatmap.core.monitor.Alert
 import ir.miaad.optionheatmap.core.monitor.AlertKind
+import ir.miaad.optionheatmap.core.notifications.AlertNotificationManager
+import ir.miaad.optionheatmap.core.settings.SettingsRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.Instant
+import java.time.ZoneId
+import java.security.MessageDigest
 import java.util.UUID
 
-data class AlertEntry(val id: String, val alert: Alert)
+data class AlertEntry(
+    val id: String,
+    val alert: Alert,
+    val notificationKey: String = id
+)
 
 object AlertCenter {
     private const val MAX_VISIBLE = 5
     private const val MAX_HISTORY = 300
+    private const val MAX_PROCESSED_IDS = 3000
     private const val DISPLAY_DURATION_MS = 10_000L
     private const val PREFS = "option_heatmap_alert_history"
     private const val KEY = "history_json"
+    private const val PROCESSED_KEY = "processed_alert_ids"
     private val lock = Any()
     private val waiting = ArrayDeque<AlertEntry>()
     private val remainingMs = mutableMapOf<String, Long>()
     private val startedAt = mutableMapOf<String, Long>()
+    private val notificationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val processedIds = LinkedHashSet<String>()
+    private var appContext: Context? = null
     private var preferences: android.content.SharedPreferences? = null
     private var visibleLimit = MAX_VISIBLE
     private val visibleState = MutableStateFlow<List<AlertEntry>>(emptyList())
@@ -33,7 +52,9 @@ object AlertCenter {
 
     fun initialize(context: Context) = synchronized(lock) {
         if (preferences != null) return@synchronized
-        preferences = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        appContext = context.applicationContext
+        preferences = appContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        AlertNotificationManager.createChannel(context)
         val raw = preferences?.getString(KEY, null)
         if (!raw.isNullOrBlank()) {
             runCatching {
@@ -42,23 +63,55 @@ object AlertCenter {
                     for (i in 0 until array.length()) {
                         val o = array.optJSONObject(i) ?: continue
                         val kind = runCatching { AlertKind.valueOf(o.optString("kind")) }.getOrNull() ?: continue
-                        add(AlertEntry(o.optString("id"), Alert(o.optLong("time"), o.optString("symbol"), kind, o.optString("text"))))
+                        val alert = Alert(o.optLong("time"), o.optString("symbol"), kind, o.optString("text"))
+                        add(AlertEntry(o.optString("id"), alert, stableId(alert)))
                     }
                 }.take(MAX_HISTORY)
                 historyState.value = restored
             }
         }
+        val processedRaw = preferences?.getString(PROCESSED_KEY, null)
+        if (!processedRaw.isNullOrBlank()) {
+            runCatching {
+                val array = JSONArray(processedRaw)
+                for (i in 0 until array.length()) {
+                    val id = array.optString(i)
+                    if (id.isNotBlank()) processedIds.add(id)
+                }
+            }
+        }
     }
 
     fun publish(alerts: List<Alert>) = synchronized(lock) {
-        if (preferences == null || alerts.isEmpty()) return@synchronized
-        val added = alerts.map { AlertEntry(UUID.randomUUID().toString(), it) }
+        val context = appContext ?: return@synchronized
+        if (alerts.isEmpty()) return@synchronized
+
+        // UI/history retain their original behavior; only system notifications are deduplicated.
+        val added = alerts.map { alert ->
+            AlertEntry(UUID.randomUUID().toString(), alert, stableId(alert))
+        }
+        val notificationEntries = added.filter { processedIds.add(it.notificationKey) }
+        while (processedIds.size > MAX_PROCESSED_IDS) {
+            processedIds.remove(processedIds.first())
+        }
+        if (notificationEntries.isNotEmpty()) persistProcessedIds()
+
         historyState.value = (added.asReversed() + historyState.value).take(MAX_HISTORY)
         persistHistory()
         added.forEach { entry ->
             remainingMs[entry.id] = DISPLAY_DURATION_MS
             if (visibleState.value.size < visibleLimit) visibleState.value = visibleState.value + entry
             else waiting.addLast(entry)
+        }
+
+        // Dispatch immediately for every new event, including entries still waiting in the UI FIFO.
+        notificationEntries.forEach { entry ->
+            notificationScope.launch {
+                runCatching {
+                    val settings = SettingsRepository.settings.first()
+                    AlertNotificationManager.post(context, entry, settings)
+                }
+            }
         }
     }
 
@@ -102,6 +155,21 @@ object AlertCenter {
             moved.asReversed().forEach { waiting.addFirst(it) }
         }
         promoteWaiting()
+    }
+
+    private fun stableId(alert: Alert): String {
+        val marketDate = Instant.ofEpochMilli(alert.timeMs)
+            .atZone(ZoneId.of("Asia/Tehran")).toLocalDate().toString()
+        val value = "$marketDate|${alert.symbol}|${alert.kind.name}|${alert.text}"
+        return MessageDigest.getInstance("SHA-256")
+            .digest(value.toByteArray(Charsets.UTF_8))
+            .joinToString("") { byte -> (byte.toInt() and 0xff).toString(16).padStart(2, '0') }
+    }
+
+    private fun persistProcessedIds() {
+        val array = JSONArray()
+        processedIds.forEach { id -> array.put(id) }
+        preferences?.edit()?.putString(PROCESSED_KEY, array.toString())?.apply()
     }
 
     private fun promoteWaiting() {

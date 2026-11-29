@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Button
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -20,11 +21,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ir.miaad.optionheatmap.core.notifications.AlertNotificationStatus
 import ir.miaad.optionheatmap.core.settings.AppSettings
 import java.util.Locale
 
 @Composable
-fun SettingsScreen(settings: AppSettings, onSave: (AppSettings) -> Unit, onClose: () -> Unit) {
+fun SettingsScreen(
+    settings: AppSettings,
+    notificationStatus: AlertNotificationStatus,
+    onOpenNotificationSettings: () -> Unit,
+    onSave: (AppSettings) -> Unit,
+    onClose: () -> Unit
+) {
     var tab by remember { mutableIntStateOf(0) }
     var draft by remember(settings) { mutableStateOf(settings) }
     val labels = listOf("هشدارها", "اعلانات", "نمایش", "داده‌ها")
@@ -43,7 +51,26 @@ fun SettingsScreen(settings: AppSettings, onSave: (AppSettings) -> Unit, onClose
                 SettingSlider("جهش حجم معاملات", String.format(Locale.US, "%.1fx", draft.volumeMultiple), draft.volumeMultiple.toFloat(), 1.1f..10f) { draft = draft.copy(volumeMultiple = it.toDouble()) }
                 SettingSlider("فاصله تکرار", "${draft.cooldownMs / 1000} ثانیه", draft.cooldownMs / 1000f, 5f..120f) { draft = draft.copy(cooldownMs = (it * 1000).toLong()) }
             }
-            1 -> Text("تنظیم اعلان، صدا و لرزش در بخش‌های بعدی فعال می‌شود.")
+            1 -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("این گزینه‌ها فقط اعلان سیستمی را کنترل می‌کنند؛ تولید هشدار داخل اپ مستقل است.", fontSize = 11.sp)
+                SettingSwitch("اعلان‌های سیستمی", draft.notificationsEnabled) { draft = draft.copy(notificationsEnabled = it) }
+                SettingSwitch("افت صف خرید", draft.notifyQueueBuyDrop) { draft = draft.copy(notifyQueueBuyDrop = it) }
+                SettingSwitch("افت صف فروش", draft.notifyQueueSellDrop) { draft = draft.copy(notifyQueueSellDrop = it) }
+                SettingSwitch("تمام‌شدن صف", draft.notifyQueueGone) { draft = draft.copy(notifyQueueGone = it) }
+                SettingSwitch("جهش حجم معاملات", draft.notifyVolumeSpike) { draft = draft.copy(notifyVolumeSpike = it) }
+                Text(
+                    if (notificationStatus.notificationsAllowed) "مجوز اعلان برنامه: فعال" else "مجوز اعلان برنامه: مسدود یا صادرنشده",
+                    fontSize = 11.sp
+                )
+                Text(
+                    if (notificationStatus.channelBlocked) "کانال هشدارها: مسدود در تنظیمات اندروید" else "کانال هشدارها: مسدود نیست",
+                    fontSize = 11.sp
+                )
+                Button(onClick = onOpenNotificationSettings, modifier = Modifier.fillMaxWidth()) {
+                    Text("تنظیمات اعلان اندروید")
+                }
+                Text("صدا و لرزش در مرحله ۴.۳ فعال می‌شوند؛ اعلان‌های این مرحله بی‌صدا هستند.", fontSize = 10.sp)
+            }
             2 -> Column {
                 SettingSlider("تعداد هشدار قابل نمایش", "${draft.visibleAlertCount}", draft.visibleAlertCount.toFloat(), 1f..5f, 3) {
                     draft = draft.copy(visibleAlertCount = it.toInt().coerceIn(1, 5))
@@ -55,6 +82,14 @@ fun SettingsScreen(settings: AppSettings, onSave: (AppSettings) -> Unit, onClose
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             Button(onClick = { onSave(draft) }) { Text("ذخیره") }
         }
+    }
+}
+
+@Composable
+private fun SettingSwitch(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(title, fontSize = 12.sp)
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 

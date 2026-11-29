@@ -14,6 +14,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import ir.miaad.optionheatmap.core.alerts.AlertCenter
 import ir.miaad.optionheatmap.core.settings.SettingsRepository
+import ir.miaad.optionheatmap.core.settings.SymbolAlertSettingsRepository
 import ir.miaad.optionheatmap.core.service.DataSyncService
 import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
 
@@ -37,6 +38,7 @@ class MainActivity : ComponentActivity() {
 
         DiagnosticLog.initialize(this)
         SettingsRepository.initialize(this)
+        SymbolAlertSettingsRepository.initialize(this)
         AlertCenter.initialize(this)
 
         enableEdgeToEdge(

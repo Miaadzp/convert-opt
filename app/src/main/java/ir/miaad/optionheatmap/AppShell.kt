@@ -13,7 +13,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Switch
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -43,6 +46,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ir.miaad.optionheatmap.core.notifications.AlertNotificationManager
 import ir.miaad.optionheatmap.core.settings.AppSettings
 import ir.miaad.optionheatmap.core.settings.SettingsRepository
+import ir.miaad.optionheatmap.core.settings.SymbolAlertSettings
+import ir.miaad.optionheatmap.core.settings.SymbolAlertSettingsRepository
 import ir.miaad.optionheatmap.monitoroption.AlertHistoryScreen
 import ir.miaad.optionheatmap.core.monitor.DataFreshness
 import ir.miaad.optionheatmap.core.monitor.MonitorDataStore
@@ -66,6 +71,7 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
     var tab by remember { mutableIntStateOf(0) }
     var settingsOpen by remember { mutableStateOf(false) }
     var historyOpen by remember { mutableStateOf(false) }
+    var selectedSymbol by remember { mutableStateOf<MonitorRow?>(null) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -82,6 +88,7 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     val settings by SettingsRepository.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
+    val perSymbolSettings by SymbolAlertSettingsRepository.settings.collectAsStateWithLifecycle()
     val alerts by AlertCenter.visibleAlerts.collectAsStateWithLifecycle()
     val history by AlertCenter.history.collectAsStateWithLifecycle()
     val snapshots by MonitorDataStore.snapshots.collectAsStateWithLifecycle()
@@ -129,12 +136,37 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
                                 timerActive = appResumed && !settingsOpen && !historyOpen,
                                 onClearAllAlerts = { AlertCenter.clearAll() },
                                 onSettingsClick = { settingsOpen = true },
-                                onHistoryClick = { historyOpen = true }
+                                onHistoryClick = { historyOpen = true },
+                                onSymbolLongPress = { row -> if (row.insCode.isNotBlank()) selectedSymbol = row }
                             )
                             else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Text("این تب هنوز ساخته نشده", color = MonitorColors.TextDim)
                             }
                         }
+                    }
+                    selectedSymbol?.let { selected ->
+                        val symbolSettings = perSymbolSettings[selected.insCode] ?: SymbolAlertSettings()
+                        AlertDialog(
+                            onDismissRequest = { selectedSymbol = null },
+                            title = { Text("تنظیم هشدار ${selected.symbol}") },
+                            text = {
+                                Column {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text("هشدار داخل برنامه", modifier = Modifier.weight(1f), fontSize = 14.sp)
+                                        Switch(checked = symbolSettings.inAppEnabled, onCheckedChange = { enabled ->
+                                            SymbolAlertSettingsRepository.save(selected.insCode, symbolSettings.copy(inAppEnabled = enabled))
+                                        })
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text("اعلان سیستمی اندروید", modifier = Modifier.weight(1f), fontSize = 14.sp)
+                                        Switch(checked = symbolSettings.systemNotificationEnabled, onCheckedChange = { enabled ->
+                                            SymbolAlertSettingsRepository.save(selected.insCode, symbolSettings.copy(systemNotificationEnabled = enabled))
+                                        })
+                                    }
+                                }
+                            },
+                            confirmButton = { TextButton(onClick = { selectedSymbol = null }) { Text("بستن") } }
+                        )
                     }
                     TabBar(selected = tab, onSelect = { tab = it })
                 }
@@ -157,6 +189,7 @@ private fun MonitorSymbolSnapshot.toMonitorRow(): MonitorRow {
     } ?: 0.0
     return MonitorRow(
         symbol = symbol,
+        insCode = insCode.orEmpty(),
         changePct = change,
         price = price?.lastTrade?.toLong() ?: 0L,
         queueState = when (side) {

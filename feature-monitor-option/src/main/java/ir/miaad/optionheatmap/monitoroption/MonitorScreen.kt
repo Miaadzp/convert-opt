@@ -65,6 +65,7 @@ enum class QueueState { BUY, SELL, NONE }
 
 data class MonitorRow(
     val symbol: String,
+    val insCode: String = "",
     val changePct: Double,
     val price: Long,
     val queueState: QueueState,

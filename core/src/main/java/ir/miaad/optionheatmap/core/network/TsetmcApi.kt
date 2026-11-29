@@ -47,7 +47,7 @@ class TsetmcApi {
                 val code = firstNonBlank(row, "insCode", "inscode", "InsCode")
                 val ticker = firstNonBlank(row, "lVal18AFC", "lva", "symbol")
                 val fullName = firstNonBlank(row, "lVal30", "lvc", "name")
-                // هیچ فیلتر نوع ابزاری اعمال نمی‌شود؛ اختیار خرید/فروش نیز مجاز است.
+                // ابزارهای عمومی از این مسیر می‌آیند؛ قراردادهای اختیار جداگانه دریافت می‌شوند.
                 if (code.isNotEmpty() && ticker.isNotEmpty() && !isOptionContractName(fullName)) {
                     add(InstrumentSearchHit(code, ticker, fullName))
                 }

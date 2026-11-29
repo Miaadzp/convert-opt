@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.SystemClock
 import ir.miaad.optionheatmap.core.monitor.Alert
 import ir.miaad.optionheatmap.core.monitor.AlertKind
+import ir.miaad.optionheatmap.core.notifications.AlertFeedbackManager
 import ir.miaad.optionheatmap.core.notifications.AlertNotificationManager
 import ir.miaad.optionheatmap.core.settings.SettingsRepository
 import kotlinx.coroutines.CoroutineScope
@@ -54,6 +55,7 @@ object AlertCenter {
         if (preferences != null) return@synchronized
         appContext = context.applicationContext
         preferences = appContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        AlertFeedbackManager.initialize(context)
         AlertNotificationManager.createChannel(context)
         val raw = preferences?.getString(KEY, null)
         if (!raw.isNullOrBlank()) {
@@ -86,7 +88,7 @@ object AlertCenter {
         val context = appContext ?: return@synchronized
         if (alerts.isEmpty()) return@synchronized
 
-        // UI/history retain their original behavior; only system notifications are deduplicated.
+        // Preserve existing UI/history behavior; notification deduplication remains separate.
         val added = alerts.map { alert ->
             AlertEntry(UUID.randomUUID().toString(), alert, stableId(alert))
         }
@@ -104,12 +106,20 @@ object AlertCenter {
             else waiting.addLast(entry)
         }
 
-        // Dispatch immediately for every new event, including entries still waiting in the UI FIFO.
-        notificationEntries.forEach { entry ->
+        // Dispatch feedback regardless of UI/FIFO visibility; the manager atomically claims each ID.
+        added.forEach { entry ->
             notificationScope.launch {
                 runCatching {
                     val settings = SettingsRepository.settings.first()
-                    AlertNotificationManager.post(context, entry, settings)
+                    AlertFeedbackManager.dispatch(
+                        context = context,
+                        alertId = entry.notificationKey,
+                        soundEnabled = settings.soundEnabled,
+                        vibrationEnabled = settings.vibrationEnabled
+                    )
+                    if (entry in notificationEntries) {
+                        AlertNotificationManager.post(context, entry, settings)
+                    }
                 }
             }
         }
@@ -160,7 +170,7 @@ object AlertCenter {
     private fun stableId(alert: Alert): String {
         val marketDate = Instant.ofEpochMilli(alert.timeMs)
             .atZone(ZoneId.of("Asia/Tehran")).toLocalDate().toString()
-        val value = "$marketDate|${alert.symbol}|${alert.kind.name}|${alert.text}"
+        val value = "$marketDate|${alert.timeMs}|${alert.symbol}|${alert.kind.name}|${alert.text}"
         return MessageDigest.getInstance("SHA-256")
             .digest(value.toByteArray(Charsets.UTF_8))
             .joinToString("") { byte -> (byte.toInt() and 0xff).toString(16).padStart(2, '0') }

@@ -32,6 +32,8 @@ object SettingsRepository {
     private val queueSellKey = booleanPreferencesKey("notify_queue_sell_drop")
     private val queueGoneKey = booleanPreferencesKey("notify_queue_gone")
     private val volumeSpikeKey = booleanPreferencesKey("notify_volume_spike")
+    private val soundKey = booleanPreferencesKey("alert_sound_enabled")
+    private val vibrationKey = booleanPreferencesKey("alert_vibration_enabled")
 
     fun initialize(context: Context) {
         if (store == null) synchronized(this) {
@@ -48,7 +50,8 @@ object SettingsRepository {
                     p[cooldownKey] ?: 30_000L, (p[countKey] ?: 5).coerceIn(1, 5),
                     p[fontKey] ?: 10f, p[animationKey] ?: 1_500,
                     p[notificationsKey] ?: true, p[queueBuyKey] ?: true,
-                    p[queueSellKey] ?: true, p[queueGoneKey] ?: true, p[volumeSpikeKey] ?: true
+                    p[queueSellKey] ?: true, p[queueGoneKey] ?: true, p[volumeSpikeKey] ?: true,
+                    p[soundKey] ?: true, p[vibrationKey] ?: true
                 )
             }
 
@@ -66,6 +69,8 @@ object SettingsRepository {
             p[queueSellKey] = value.notifyQueueSellDrop
             p[queueGoneKey] = value.notifyQueueGone
             p[volumeSpikeKey] = value.notifyVolumeSpike
+            p[soundKey] = value.soundEnabled
+            p[vibrationKey] = value.vibrationEnabled
         }
     }
 }

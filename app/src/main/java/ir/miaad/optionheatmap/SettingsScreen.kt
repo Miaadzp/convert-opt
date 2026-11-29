@@ -58,6 +58,9 @@ fun SettingsScreen(
                 SettingSwitch("افت صف فروش", draft.notifyQueueSellDrop) { draft = draft.copy(notifyQueueSellDrop = it) }
                 SettingSwitch("تمام‌شدن صف", draft.notifyQueueGone) { draft = draft.copy(notifyQueueGone = it) }
                 SettingSwitch("جهش حجم معاملات", draft.notifyVolumeSpike) { draft = draft.copy(notifyVolumeSpike = it) }
+                SettingSwitch("صدای هشدار", draft.soundEnabled) { draft = draft.copy(soundEnabled = it) }
+                SettingSwitch("لرزش هشدار", draft.vibrationEnabled) { draft = draft.copy(vibrationEnabled = it) }
+                Text("صدا و لرزش مستقل از اعلان سیستمی و مستقل از یکدیگرند.", fontSize = 10.sp)
                 Text(
                     if (notificationStatus.notificationsAllowed) "مجوز اعلان برنامه: فعال" else "مجوز اعلان برنامه: مسدود یا صادرنشده",
                     fontSize = 11.sp
@@ -69,7 +72,6 @@ fun SettingsScreen(
                 Button(onClick = onOpenNotificationSettings, modifier = Modifier.fillMaxWidth()) {
                     Text("تنظیمات اعلان اندروید")
                 }
-                Text("صدا و لرزش در مرحله ۴.۳ فعال می‌شوند؛ اعلان‌های این مرحله بی‌صدا هستند.", fontSize = 10.sp)
             }
             2 -> Column {
                 SettingSlider("تعداد هشدار قابل نمایش", "${draft.visibleAlertCount}", draft.visibleAlertCount.toFloat(), 1f..5f, 3) {

@@ -24,6 +24,7 @@ data class ApiHealth(
 
 data class MonitorSymbolSnapshot(
     val symbol: String,
+    val insCode: String? = null,
     val price: PriceInfo? = null,
     val best: BestLimit1? = null,
     val limits: DayLimits? = null,
@@ -133,7 +134,7 @@ object MonitorDataStore {
             state.lastCompleteCycleMs = now
             state.queueHistory.add(now to output.queueVolume)
             while (state.queueHistory.size > 225) state.queueHistory.removeAt(0)
-            AlertCenter.publish(output.alerts)
+            AlertCenter.publish(output.alerts, insCode)
             DiagnosticLog.i(TAG, "ANALYSIS_UPDATED symbol=${state.symbol} time=$now queueVolume=${output.queueVolume}")
         } else {
             DiagnosticLog.w(TAG, "ANALYSIS_SKIPPED symbol=${state.symbol} reason=one_or_more_APIs_failed")
@@ -179,6 +180,7 @@ object MonitorDataStore {
         val spark = if (max <= 0.0) values.map { 0f } else values.map { (it / max).toFloat().coerceIn(0f, 1f) }
         return MonitorSymbolSnapshot(
             symbol = symbol,
+            insCode = insCode,
             price = price,
             best = best,
             limits = limits,

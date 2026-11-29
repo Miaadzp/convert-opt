@@ -99,13 +99,14 @@ fun MonitorScreen(
     alerts: List<AlertEntry> = emptyList(),
     alertFontSp: Float = 10f,
     animationDurationMs: Int = 1_500,
-    onDismissAlert: (String) -> Unit = {},
+    timerActive: Boolean = false,
+    onClearAllAlerts: () -> Unit = {},
     onSettingsClick: () -> Unit = {},
     onHistoryClick: () -> Unit = {}
 ) {
     Column(Modifier.fillMaxSize().background(MonitorColors.Dark)) {
         TopBar(onSettingsClick, onHistoryClick)
-        AlertBanner(alerts, alertFontSp, animationDurationMs, onDismissAlert)
+        AlertBanner(alerts, alertFontSp, animationDurationMs, timerActive, onClearAllAlerts)
         HeaderRow()
         if (rows.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

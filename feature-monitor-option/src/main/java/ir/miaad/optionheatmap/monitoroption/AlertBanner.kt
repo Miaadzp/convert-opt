@@ -22,14 +22,30 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ir.miaad.optionheatmap.core.alerts.AlertCenter
 import ir.miaad.optionheatmap.core.alerts.AlertEntry
 import ir.miaad.optionheatmap.core.monitor.AlertKind
 import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 
 @Composable
-fun AlertBanner(alerts: List<AlertEntry>, fontSp: Float, durationMs: Int, onDismiss: (String) -> Unit) {
+fun AlertBanner(
+    alerts: List<AlertEntry>,
+    fontSp: Float,
+    durationMs: Int,
+    timerActive: Boolean,
+    onClearAll: () -> Unit
+) {
     if (alerts.isEmpty()) return
     LazyColumn(Modifier.fillMaxWidth().background(MonitorColors.Light), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        item(key = "clear_all") {
+            Row(Modifier.fillMaxWidth().height(26.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("بستن همه", Modifier.clickable(onClick = onClearAll), color = MonitorColors.Accent, fontSize = 10.sp)
+            }
+        }
         items(alerts, key = { it.id }) { entry ->
             val full = compactText(entry)
             var shown by remember(entry.id) { mutableStateOf("") }
@@ -41,16 +57,40 @@ fun AlertBanner(alerts: List<AlertEntry>, fontSp: Float, durationMs: Int, onDism
                     delay(interval.toLong())
                 }
             }
+            LaunchedEffect(entry.id, timerActive) {
+                if (timerActive) {
+                    val remaining = AlertCenter.startTimer(entry.id)
+                    if (remaining != null) {
+                        try {
+                            delay(remaining)
+                            AlertCenter.expire(entry.id)
+                        } finally {
+                            AlertCenter.pauseTimer(entry.id)
+                        }
+                    }
+                }
+            }
             Row(Modifier.fillMaxWidth().height(30.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     Text(shown, color = if (entry.alert.kind == AlertKind.VOLUME_SPIKE) MonitorColors.Accent else MonitorColors.TextMain,
                         fontSize = fontSp.sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
-                Text("×", Modifier.padding(start = 8.dp).clickable { onDismiss(entry.id) }, color = MonitorColors.TextDim, fontSize = 18.sp)
+                Text(
+                    occurrenceTime(entry.alert.timeMs),
+                    Modifier.padding(start = 8.dp),
+                    color = MonitorColors.TextDim,
+                    fontSize = 9.sp,
+                    maxLines = 1
+                )
             }
         }
     }
 }
+
+private fun occurrenceTime(timeMs: Long): String =
+    SimpleDateFormat("HH:mm", Locale.US).apply {
+        timeZone = TimeZone.getTimeZone("Asia/Tehran")
+    }.format(Date(timeMs))
 
 private fun compactText(entry: AlertEntry): String {
     val a = entry.alert

@@ -17,6 +17,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -59,6 +63,19 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
     var settingsOpen by remember { mutableStateOf(false) }
     var historyOpen by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var appResumed by remember { mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> appResumed = true
+                Lifecycle.Event.ON_STOP -> appResumed = false
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     val settings by SettingsRepository.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
     val alerts by AlertCenter.visibleAlerts.collectAsStateWithLifecycle()
     val history by AlertCenter.history.collectAsStateWithLifecycle()
@@ -95,7 +112,8 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
                                 alerts = alerts,
                                 alertFontSp = settings.alertFontSp,
                                 animationDurationMs = settings.alertAnimationDurationMs,
-                                onDismissAlert = { id -> AlertCenter.dismiss(id) },
+                                timerActive = appResumed && !settingsOpen && !historyOpen,
+                                onClearAllAlerts = { AlertCenter.clearAll() },
                                 onSettingsClick = { settingsOpen = true },
                                 onHistoryClick = { historyOpen = true }
                             )

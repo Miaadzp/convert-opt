@@ -16,7 +16,9 @@ data class AppSettings(
     val notifyQueueGone: Boolean = true,
     val notifyVolumeSpike: Boolean = true,
     val soundEnabled: Boolean = true,
-    val vibrationEnabled: Boolean = true
+    val vibrationEnabled: Boolean = true,
+    val monitoringEnabled: Boolean = true,
+    val feedbackMasterEnabled: Boolean = true
 ) {
     fun toAlertConfig() = AlertConfig(dropShortPct, dropPeakPct, volumeMultiple, cooldownMs)
 }

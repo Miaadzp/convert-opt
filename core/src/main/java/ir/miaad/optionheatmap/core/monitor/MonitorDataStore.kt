@@ -1,14 +1,18 @@
 package ir.miaad.optionheatmap.core.monitor
 
 import ir.miaad.optionheatmap.core.alerts.AlertCenter
-import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
 import ir.miaad.optionheatmap.core.data.InstrumentRepository
+import ir.miaad.optionheatmap.core.data.WatchlistItem
+import ir.miaad.optionheatmap.core.data.WatchlistRepository
+import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
+import ir.miaad.optionheatmap.core.settings.SettingsRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.ZoneId
@@ -38,13 +42,14 @@ data class MonitorSymbolSnapshot(
     val lastCompleteCycleMs: Long? = null
 )
 
-private class MutableSymbolState(val symbol: String) {
-    var insCode: String? = null
+private class MutableSymbolState(val item: WatchlistItem) {
+    val symbol: String = item.symbol
+    val insCode: String = item.insCode
     var price: PriceInfo? = null
     var best: BestLimit1? = null
     var limits: DayLimits? = null
     var result: MonitorResult? = null
-    var searchHealth = ApiHealth()
+    var searchHealth = ApiHealth(DataFreshness.FRESH, System.currentTimeMillis())
     var infoHealth = ApiHealth()
     var priceHealth = ApiHealth()
     var bestHealth = ApiHealth()
@@ -54,14 +59,11 @@ private class MutableSymbolState(val symbol: String) {
 
 object MonitorDataStore {
     private const val TAG = "OH-DIAG-Store"
-    // نمادهای موقت آزمون اتصال مرحله 3؛ واچ‌لیست نهایی جداگانه ساخته می‌شود.
-    private val testSymbols = listOf("فولاد", "وبملت", "گوهر")
-    private val states = testSymbols.associateWith(::MutableSymbolState)
-    private val monitors = testSymbols.associateWith { SymbolMonitor(it) }
+    private val states = LinkedHashMap<String, MutableSymbolState>()
+    private val monitors = LinkedHashMap<String, SymbolMonitor>()
     private val repository = InstrumentRepository()
     private val refreshMutex = Mutex()
-
-    private val mutableSnapshots = MutableStateFlow(testSymbols.map { states.getValue(it).snapshot() })
+    private val mutableSnapshots = MutableStateFlow<List<MonitorSymbolSnapshot>>(emptyList())
     val snapshots: StateFlow<List<MonitorSymbolSnapshot>> = mutableSnapshots.asStateFlow()
 
     suspend fun updateAlertConfig(config: AlertConfig) {
@@ -70,34 +72,50 @@ object MonitorDataStore {
 
     suspend fun refreshAll() {
         refreshMutex.withLock {
-            DiagnosticLog.i(TAG, "REFRESH_START symbols=$testSymbols")
-            coroutineScope {
-                testSymbols.map { symbol -> async { refreshSymbol(states.getValue(symbol)) } }.forEach { it.await() }
+            if (!SettingsRepository.settings.first().monitoringEnabled) {
+                DiagnosticLog.i(TAG, "REFRESH_SKIPPED reason=master_monitor_off")
+                return@withLock
             }
-            mutableSnapshots.value = testSymbols.map { states.getValue(it).snapshot() }
-            DiagnosticLog.i(TAG, "SNAPSHOT_PUBLISHED " + mutableSnapshots.value.joinToString { snap ->
-                "${snap.symbol}(price=${snap.price != null},best=${snap.best != null},limits=${snap.limits != null},priceStatus=${snap.priceHealth.status},bestStatus=${snap.bestHealth.status},infoStatus=${snap.infoHealth.status},searchStatus=${snap.searchHealth.status})"
-            })
+
+            val allItems = WatchlistRepository.items.value
+            val activeItems = allItems.filter { it.enabled }
+            val currentCodes = allItems.mapTo(HashSet()) { it.insCode }
+            states.keys.filterNot { it in currentCodes }.forEach { code ->
+                states.remove(code)
+                monitors.remove(code)
+            }
+            activeItems.forEach { item ->
+                if (!states.containsKey(item.insCode)) {
+                    states[item.insCode] = MutableSymbolState(item)
+                    monitors[item.insCode] = SymbolMonitor(item.symbol)
+                }
+            }
+
+            DiagnosticLog.i(TAG, "REFRESH_START active=${activeItems.map { "${it.symbol}:${it.insCode}" }}")
+            coroutineScope {
+                activeItems.mapNotNull { item ->
+                    val state = states[item.insCode] ?: return@mapNotNull null
+                    async {
+                        try {
+                            refreshSymbol(state)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            logFailure(item.symbol, "SymbolCycle", error)
+                        }
+                    }
+                }.forEach { it.await() }
+            }
+            val stillActive = WatchlistRepository.items.value.filter { it.enabled }
+            mutableSnapshots.value = stillActive.mapNotNull { states[it.insCode]?.snapshot() }
+            DiagnosticLog.i(TAG, "SNAPSHOT_PUBLISHED count=${mutableSnapshots.value.size}")
         }
     }
 
     private suspend fun refreshSymbol(state: MutableSymbolState) {
+        if (!WatchlistRepository.isActive(state.insCode) || !SettingsRepository.settings.first().monitoringEnabled) return
         val now = System.currentTimeMillis()
-        DiagnosticLog.i(TAG, "SYMBOL_REFRESH_START symbol=${state.symbol} time=$now")
-        val insCode = try {
-            state.insCode ?: repository.resolveInsCode(state.symbol).also {
-                state.insCode = it
-                state.searchHealth = ApiHealth(DataFreshness.FRESH, now)
-                DiagnosticLog.i(TAG, "API_SUCCESS symbol=${state.symbol} api=InstrumentSearch insCode=$it")
-            }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Throwable) {
-            logFailure(state.symbol, "InstrumentSearch", error)
-            state.searchHealth = ApiHealth(DataFreshness.ERROR, state.searchHealth.lastSuccessMs, error.message)
-            return
-        }
-
+        val insCode = state.insCode
         state.infoHealth = state.infoHealth.pending()
         state.priceHealth = state.priceHealth.pending()
         state.bestHealth = state.bestHealth.pending()
@@ -109,10 +127,14 @@ object MonitorDataStore {
             Triple(info.await(), price.await(), best.await())
         }
 
+        if (!WatchlistRepository.isActive(insCode) || !SettingsRepository.settings.first().monitoringEnabled) {
+            DiagnosticLog.i(TAG, "ANALYSIS_SKIPPED symbol=${state.symbol} reason=watchlist_or_master_disabled")
+            return
+        }
+
         logResult(state.symbol, "InstrumentInfo", results.first)
         logResult(state.symbol, "ClosingPrice", results.second)
         logResult(state.symbol, "BestLimits", results.third)
-
         state.infoHealth = results.first.toHealth(now, state.infoHealth.lastSuccessMs)
         state.priceHealth = results.second.toHealth(now, state.priceHealth.lastSuccessMs)
         state.bestHealth = results.third.toHealth(now, state.bestHealth.lastSuccessMs)
@@ -129,13 +151,15 @@ object MonitorDataStore {
                 limits = results.first.getOrThrow(),
                 preOpen = QueueLogic.isPreOpen(tehran.hour * 60 + tehran.minute)
             )
-            val output = monitors.getValue(state.symbol).process(input)
+            val output = monitors.getValue(insCode).process(input)
             state.result = output
             state.lastCompleteCycleMs = now
             state.queueHistory.add(now to output.queueVolume)
             while (state.queueHistory.size > 225) state.queueHistory.removeAt(0)
-            AlertCenter.publish(output.alerts, insCode)
-            DiagnosticLog.i(TAG, "ANALYSIS_UPDATED symbol=${state.symbol} time=$now queueVolume=${output.queueVolume}")
+            if (WatchlistRepository.isActive(insCode) && SettingsRepository.settings.first().monitoringEnabled) {
+                AlertCenter.publish(output.alerts, insCode)
+            }
+            DiagnosticLog.i(TAG, "ANALYSIS_UPDATED symbol=${state.symbol} insCode=$insCode time=$now queueVolume=${output.queueVolume}")
         } else {
             DiagnosticLog.w(TAG, "ANALYSIS_SKIPPED symbol=${state.symbol} reason=one_or_more_APIs_failed")
         }

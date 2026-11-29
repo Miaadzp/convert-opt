@@ -31,15 +31,18 @@ class TsetmcApi {
     suspend fun searchInstruments(symbol: String): List<InstrumentSearchHit> {
         val encoded = URLEncoder.encode(symbol, "UTF-8").replace("+", "%20")
         val root = getJson("Instrument/GetInstrumentSearch/$encoded")
-        val rows = root.optJSONArray("instrumentSearch")
-            ?: throw IOException("پاسخ جست‌وجو فاقد instrumentSearch است")
+        val rows = root.optJSONArray("instrumentSearch") ?: root.keys().asSequence()
+            .mapNotNull { root.optJSONArray(it) }.firstOrNull()
+            ?: throw IOException("پاسخ جست‌وجو فاقد فهرست ابزارهاست")
         return buildList {
             for (i in 0 until rows.length()) {
                 val row = rows.optJSONObject(i) ?: continue
-                val code = row.optString("insCode", "").trim()
-                val ticker = row.optString("lVal18AFC", "").trim()
+                val code = firstNonBlank(row, "insCode", "inscode", "InsCode")
+                val ticker = firstNonBlank(row, "lVal18AFC", "lva", "symbol")
+                val fullName = firstNonBlank(row, "lVal30", "lvc", "name")
+                // هیچ فیلتر نوع ابزاری اعمال نمی‌شود؛ اختیار خرید/فروش نیز مجاز است.
                 if (code.isNotEmpty() && ticker.isNotEmpty()) {
-                    add(InstrumentSearchHit(code, ticker, row.optString("lVal30", "")))
+                    add(InstrumentSearchHit(code, ticker, fullName))
                 }
             }
         }
@@ -161,6 +164,9 @@ class TsetmcApi {
             init(null, arrayOf<TrustManager>(trustManager), SecureRandom())
         }.socketFactory
     }
+    private fun firstNonBlank(json: JSONObject, vararg keys: String): String =
+        keys.firstNotNullOfOrNull { key -> json.optString(key).takeIf { it.isNotBlank() && it != "null" } } ?: ""
+
     private fun requiredDouble(json: JSONObject, key: String): Double {
         if (!json.has(key) || json.isNull(key)) throw IOException("فیلد $key در پاسخ موجود نیست")
         val value = json.optDouble(key, Double.NaN)

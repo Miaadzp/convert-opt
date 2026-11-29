@@ -14,6 +14,7 @@ import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import ir.miaad.optionheatmap.core.alerts.AlertCenter
 import ir.miaad.optionheatmap.core.monitor.MonitorDataStore
+import ir.miaad.optionheatmap.core.data.WatchlistRepository
 import ir.miaad.optionheatmap.core.settings.SettingsRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,8 +22,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -42,6 +41,7 @@ class DataSyncService : Service() {
     override fun onCreate() {
         super.onCreate()
         SettingsRepository.initialize(this)
+        WatchlistRepository.initialize(this)
         AlertCenter.initialize(this)
         createNotificationChannel()
         acquireWakeLock()
@@ -68,22 +68,20 @@ class DataSyncService : Service() {
     private fun startPolling() {
         if (pollingJob?.isActive == true) return
         pollingJob = serviceScope.launch {
-            val initialSettings = SettingsRepository.settings.first()
-            MonitorDataStore.updateAlertConfig(initialSettings.toAlertConfig())
-            AlertCenter.setVisibleLimit(initialSettings.visibleAlertCount)
-            serviceScope.launch {
-                SettingsRepository.settings.drop(1).collect { settings ->
-                    MonitorDataStore.updateAlertConfig(settings.toAlertConfig())
-                    AlertCenter.setVisibleLimit(settings.visibleAlertCount)
-                }
-            }
             var counter = 0
             while (isActive) {
                 val startedAt = SystemClock.elapsedRealtime()
                 try {
-                    MonitorDataStore.refreshAll()
-                    counter++
-                    updateNotification("دریافت داده واقعی • دور $counter")
+                    val settings = SettingsRepository.settings.first()
+                    MonitorDataStore.updateAlertConfig(settings.toAlertConfig())
+                    AlertCenter.setVisibleLimit(settings.visibleAlertCount)
+                    if (settings.monitoringEnabled) {
+                        MonitorDataStore.refreshAll()
+                        counter++
+                        updateNotification("رصد فعال • دور $counter")
+                    } else {
+                        updateNotification("رصد متوقف است")
+                    }
                 } catch (error: Exception) {
                     updateNotification("خطای موقت دریافت داده؛ تلاش مجدد...")
                 }

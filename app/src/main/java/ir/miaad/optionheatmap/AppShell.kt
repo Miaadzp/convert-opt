@@ -3,6 +3,7 @@ package ir.miaad.optionheatmap
 import android.content.Intent
 import android.provider.Settings
 import ir.miaad.optionheatmap.core.alerts.AlertCenter
+import ir.miaad.optionheatmap.core.data.WatchlistRepository
 import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -71,6 +72,7 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
     var tab by remember { mutableIntStateOf(0) }
     var settingsOpen by remember { mutableStateOf(false) }
     var historyOpen by remember { mutableStateOf(false) }
+    var watchlistOpen by remember { mutableStateOf(false) }
     var selectedSymbol by remember { mutableStateOf<MonitorRow?>(null) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -92,6 +94,7 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
     val alerts by AlertCenter.visibleAlerts.collectAsStateWithLifecycle()
     val history by AlertCenter.history.collectAsStateWithLifecycle()
     val snapshots by MonitorDataStore.snapshots.collectAsStateWithLifecycle()
+    val watchlist by WatchlistRepository.items.collectAsStateWithLifecycle()
     val notificationStatus = remember(context, appResumed) { AlertNotificationManager.status(context) }
     val rows = remember(snapshots) { snapshots.map { it.toMonitorRow() } }
 
@@ -128,6 +131,7 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
                                 onClose = { settingsOpen = false }
                             )
                             historyOpen -> AlertHistoryScreen(entries = history, onBack = { historyOpen = false })
+                            watchlistOpen -> WatchlistScreen(items = watchlist, onClose = { watchlistOpen = false })
                             tab == 0 -> MonitorScreen(
                                 rows = rows,
                                 alerts = alerts,
@@ -137,7 +141,12 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
                                 onClearAllAlerts = { AlertCenter.clearAll() },
                                 onSettingsClick = { settingsOpen = true },
                                 onHistoryClick = { historyOpen = true },
-                                onSymbolLongPress = { row -> if (row.insCode.isNotBlank()) selectedSymbol = row }
+                                onSymbolLongPress = { row -> if (row.insCode.isNotBlank()) selectedSymbol = row },
+                                monitoringEnabled = settings.monitoringEnabled,
+                                feedbackMasterEnabled = settings.feedbackMasterEnabled,
+                                onMonitoringChange = { enabled -> scope.launch { SettingsRepository.save(settings.copy(monitoringEnabled = enabled)) } },
+                                onFeedbackMasterChange = { enabled -> scope.launch { SettingsRepository.save(settings.copy(feedbackMasterEnabled = enabled)) } },
+                                onWatchlistClick = { watchlistOpen = true }
                             )
                             else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Text("این تب هنوز ساخته نشده", color = MonitorColors.TextDim)

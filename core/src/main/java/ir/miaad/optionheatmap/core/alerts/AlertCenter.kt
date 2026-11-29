@@ -120,8 +120,8 @@ object AlertCenter {
                     AlertFeedbackManager.dispatch(
                         context = context,
                         alertId = entry.notificationKey,
-                        soundEnabled = settings.soundEnabled && (symbolSettings.inAppEnabled || symbolSettings.systemNotificationEnabled),
-                        vibrationEnabled = settings.vibrationEnabled && (symbolSettings.inAppEnabled || symbolSettings.systemNotificationEnabled)
+                        soundEnabled = settings.feedbackMasterEnabled && settings.soundEnabled && (symbolSettings.inAppEnabled || symbolSettings.systemNotificationEnabled),
+                        vibrationEnabled = settings.feedbackMasterEnabled && settings.vibrationEnabled && (symbolSettings.inAppEnabled || symbolSettings.systemNotificationEnabled)
                     )
                     if (symbolSettings.systemNotificationEnabled && entry in notificationEntries) {
                         AlertNotificationManager.post(context, entry, settings)

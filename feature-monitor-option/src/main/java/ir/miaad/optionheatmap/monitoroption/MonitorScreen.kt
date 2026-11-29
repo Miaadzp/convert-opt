@@ -109,10 +109,15 @@ fun MonitorScreen(
     onClearAllAlerts: () -> Unit = {},
     onSettingsClick: () -> Unit = {},
     onHistoryClick: () -> Unit = {},
-    onSymbolLongPress: (MonitorRow) -> Unit = {}
+    onSymbolLongPress: (MonitorRow) -> Unit = {},
+    monitoringEnabled: Boolean = true,
+    feedbackMasterEnabled: Boolean = true,
+    onMonitoringChange: (Boolean) -> Unit = {},
+    onFeedbackMasterChange: (Boolean) -> Unit = {},
+    onWatchlistClick: () -> Unit = {}
 ) {
     Column(Modifier.fillMaxSize().background(MonitorColors.Dark)) {
-        TopBar(onSettingsClick, onHistoryClick)
+        TopBar(monitoringEnabled, feedbackMasterEnabled, onMonitoringChange, onFeedbackMasterChange, onSettingsClick, onHistoryClick, onWatchlistClick)
         AlertBanner(alerts, alertFontSp, animationDurationMs, timerActive, onClearAllAlerts)
         HeaderRow()
         if (rows.isEmpty()) {
@@ -130,9 +135,15 @@ fun MonitorScreen(
 }
 
 @Composable
-private fun TopBar(onSettingsClick: () -> Unit, onHistoryClick: () -> Unit) {
-    var monitorOn by remember { mutableStateOf(true) }
-    var soundOn by remember { mutableStateOf(true) }
+private fun TopBar(
+    monitoringEnabled: Boolean,
+    feedbackMasterEnabled: Boolean,
+    onMonitoringChange: (Boolean) -> Unit,
+    onFeedbackMasterChange: (Boolean) -> Unit,
+    onSettingsClick: () -> Unit,
+    onHistoryClick: () -> Unit,
+    onWatchlistClick: () -> Unit
+) {
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(8.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -143,12 +154,13 @@ private fun TopBar(onSettingsClick: () -> Unit, onHistoryClick: () -> Unit) {
                 .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
-            CheckLine("رصد روشن", monitorOn) { monitorOn = it }
+            CheckLine("رصد روشن", monitoringEnabled, onMonitoringChange)
+            CheckLine("صدا/لرزش", feedbackMasterEnabled, onFeedbackMasterChange)
         }
         TopButton("تنظیمات", accent = true, onClick = onSettingsClick)
         TopButton("فهرست هشدارها", onClick = onHistoryClick)
         TopButton("ساختار رصد", onClick = {})
-        TopButton("واچ‌لیست", onClick = {})
+        TopButton("واچ‌لیست", onClick = onWatchlistClick)
     }
 }
 

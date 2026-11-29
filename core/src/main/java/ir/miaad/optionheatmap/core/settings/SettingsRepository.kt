@@ -34,6 +34,8 @@ object SettingsRepository {
     private val volumeSpikeKey = booleanPreferencesKey("notify_volume_spike")
     private val soundKey = booleanPreferencesKey("alert_sound_enabled")
     private val vibrationKey = booleanPreferencesKey("alert_vibration_enabled")
+    private val monitoringKey = booleanPreferencesKey("monitoring_enabled")
+    private val feedbackMasterKey = booleanPreferencesKey("feedback_master_enabled")
 
     fun initialize(context: Context) {
         if (store == null) synchronized(this) {
@@ -51,7 +53,8 @@ object SettingsRepository {
                     p[fontKey] ?: 10f, p[animationKey] ?: 1_500,
                     p[notificationsKey] ?: true, p[queueBuyKey] ?: true,
                     p[queueSellKey] ?: true, p[queueGoneKey] ?: true, p[volumeSpikeKey] ?: true,
-                    p[soundKey] ?: true, p[vibrationKey] ?: true
+                    p[soundKey] ?: true, p[vibrationKey] ?: true,
+                    p[monitoringKey] ?: true, p[feedbackMasterKey] ?: true
                 )
             }
 
@@ -71,6 +74,8 @@ object SettingsRepository {
             p[volumeSpikeKey] = value.notifyVolumeSpike
             p[soundKey] = value.soundEnabled
             p[vibrationKey] = value.vibrationEnabled
+            p[monitoringKey] = value.monitoringEnabled
+            p[feedbackMasterKey] = value.feedbackMasterEnabled
         }
     }
 }

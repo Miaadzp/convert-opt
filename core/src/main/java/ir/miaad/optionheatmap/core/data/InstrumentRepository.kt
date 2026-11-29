@@ -11,6 +11,8 @@ import java.util.concurrent.ConcurrentHashMap
 class InstrumentRepository(private val api: TsetmcApi = TsetmcApi()) {
     private val instrumentCodes = ConcurrentHashMap<String, String>()
 
+    suspend fun searchInstruments(query: String) = api.searchInstruments(query.trim().replace('ي', 'ی').replace('ك', 'ک')).distinctBy { it.insCode }
+
     suspend fun resolveInsCode(symbol: String): String {
         instrumentCodes[symbol]?.let {
             DiagnosticLog.i(TAG, "RESOLVE_CACHE symbol=$symbol insCode=$it")

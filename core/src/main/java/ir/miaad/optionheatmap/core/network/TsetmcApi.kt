@@ -18,7 +18,13 @@ import java.security.cert.X509Certificate
 import java.net.URL
 import java.net.URLEncoder
 
-data class InstrumentSearchHit(val insCode: String, val symbol: String, val fullName: String)
+data class InstrumentSearchHit(
+    val insCode: String,
+    val symbol: String,
+    val fullName: String,
+    val baseSymbol: String? = null,
+    val expiry: String? = null
+)
 
 class TsetmcApi {
     companion object {
@@ -26,6 +32,7 @@ class TsetmcApi {
         private const val TIMEOUT_MS = 6_000
         private const val TAG = "OH-DIAG-HTTP"
         private val DEBUG_TRUST_ALL_HOSTS = setOf("cdn.tsetmc.com")
+        private val OPTION_NAME_REGEX = Regex("اختیار\\s*([خف])\\s*(.+?)\\s*[-–]\\s*([\\d,]+)\\s*[-–]\\s*(\\d[\\d/.-]*)")
     }
 
     suspend fun searchInstruments(symbol: String): List<InstrumentSearchHit> {
@@ -41,11 +48,81 @@ class TsetmcApi {
                 val ticker = firstNonBlank(row, "lVal18AFC", "lva", "symbol")
                 val fullName = firstNonBlank(row, "lVal30", "lvc", "name")
                 // هیچ فیلتر نوع ابزاری اعمال نمی‌شود؛ اختیار خرید/فروش نیز مجاز است.
-                if (code.isNotEmpty() && ticker.isNotEmpty()) {
+                if (code.isNotEmpty() && ticker.isNotEmpty() && !isOptionContractName(fullName)) {
                     add(InstrumentSearchHit(code, ticker, fullName))
                 }
             }
         }
+    }
+
+
+    /** Reads every call and put contract from the complete TSETMC option-market watch. */
+    suspend fun getAllOptionContracts(): List<InstrumentSearchHit> {
+        val root = getJson("Instrument/GetInstrumentOptionMarketWatch/0")
+        val rows = root.optJSONArray("instrumentOptMarketWatch")
+            ?: throw IOException("پاسخ دیده‌بان اختیار فاقد instrumentOptMarketWatch است")
+
+        return buildList {
+            for (i in 0 until rows.length()) {
+                val row = rows.optJSONObject(i) ?: continue
+                for (side in listOf("C", "P")) {
+                    val code = firstNonBlank(row, "insCode_$side")
+                    val ticker = firstNonBlank(row, "lVal18AFC_$side")
+                    val fullName = firstNonBlank(row, "lVal30_$side")
+                    if (code.isEmpty() || ticker.isEmpty() || fullName.isEmpty()) continue
+
+                    val normalizedName = normalizeOptionText(fullName)
+                    val match = OPTION_NAME_REGEX.find(normalizedName)
+                    if (!normalizedName.startsWith("اختیار") && match == null) continue
+                    val baseSymbol = match?.groupValues?.get(2)?.trim()?.let {
+                        if (it == "جوانه.ک") "جوانه کوچک" else it
+                    }
+                    val expiry = match?.groupValues?.get(4)?.let(::parseJalaliExpiry)
+                    // اگر قالب نام یک قرارداد جدید متفاوت باشد، خود قرارداد را حذف نمی‌کنیم؛
+                    // فقط فیلدهای استخراجی base/expiry خالی می‌مانند.
+                    add(InstrumentSearchHit(code, ticker, fullName, baseSymbol, expiry))
+                }
+            }
+        }
+    }
+
+    private fun isOptionContractName(name: String): Boolean {
+        val normalized = normalizeOptionText(name)
+        return normalized.startsWith("اختیار") || OPTION_NAME_REGEX.containsMatchIn(normalized)
+    }
+
+    private fun normalizeOptionText(value: String): String = value
+        .replace('ي', 'ی')
+        .replace('ك', 'ک')
+        .map { char ->
+            when (char) {
+                in '۰'..'۹' -> '0' + (char - '۰')
+                in '٠'..'٩' -> '0' + (char - '٠')
+                else -> char
+            }
+        }
+        .joinToString("")
+        .replace('\u200c', ' ')
+        .replace(Regex("\\s+"), " ")
+        .trim()
+
+    /** Mirrors the reference HTML date parser: 1405/09/25, 14050925, or 05/09/25. */
+    private fun parseJalaliExpiry(token: String): String? {
+        val value = normalizeOptionText(token)
+        val slashFourDigit = Regex("^(\\d{4})[/.-](\\d{1,2})[/.-](\\d{1,2})$").matchEntire(value)
+        val compactFourDigit = Regex("^(\\d{4})(\\d{2})(\\d{2})$").matchEntire(value)
+        val slashTwoDigit = Regex("^(\\d{2})[/.-](\\d{1,2})[/.-](\\d{1,2})$").matchEntire(value)
+        val parts = when {
+            slashFourDigit != null -> slashFourDigit.groupValues.drop(1).map { it.toInt() }
+            compactFourDigit != null -> compactFourDigit.groupValues.drop(1).map { it.toInt() }
+            slashTwoDigit != null -> slashTwoDigit.groupValues.drop(1).map { it.toInt() }.let { listOf(1400 + it[0], it[1], it[2]) }
+            else -> return null
+        }
+        val year = parts[0]
+        val month = parts[1]
+        val day = parts[2]
+        if (year < 1300 || month !in 1..12 || day !in 1..31) return null
+        return "%04d/%02d/%02d".format(year, month, day)
     }
 
     suspend fun getDayLimits(insCode: String): DayLimits {

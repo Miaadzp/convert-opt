@@ -42,6 +42,7 @@ fun WatchlistScreen(
     var suggestions by remember { mutableStateOf<List<InstrumentSearchHit>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var warning by remember { mutableStateOf<String?>(null) }
     var searched by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<String?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
@@ -51,6 +52,7 @@ fun WatchlistScreen(
         val raw = query.trim()
         suggestions = emptyList()
         error = null
+        warning = null
         searched = false
         if (raw.length < 2) {
             loading = false
@@ -59,9 +61,10 @@ fun WatchlistScreen(
         delay(350)
         loading = true
         try {
-            suggestions = repository.searchInstruments(raw)
-                .distinctBy { it.insCode }
-                .take(8)
+            val result = repository.searchInstruments(raw)
+            // مرتب‌سازی روی کل نتایج انجام شده؛ محدودیت ۸ مورد فقط در مرحله نمایش است.
+            suggestions = result.hits.take(8)
+            warning = result.warning
             searched = true
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -102,10 +105,12 @@ fun WatchlistScreen(
                     ) {
                         Text(hit.symbol, fontSize = 14.sp)
                         Text(hit.fullName, fontSize = 11.sp)
+                        hit.expiry?.let { Text("سررسید: $it", fontSize = 10.sp) }
                     }
                 }
             }
         }
+        warning?.let { Text(it, fontSize = 10.sp) }
         status?.let { Text(it, fontSize = 12.sp) }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text("نمادهای من (${items.size})")

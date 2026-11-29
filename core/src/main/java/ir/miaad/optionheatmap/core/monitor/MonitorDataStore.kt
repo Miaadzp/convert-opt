@@ -1,5 +1,6 @@
 package ir.miaad.optionheatmap.core.monitor
 
+import ir.miaad.optionheatmap.core.alerts.AlertCenter
 import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
 import ir.miaad.optionheatmap.core.data.InstrumentRepository
 import kotlinx.coroutines.CancellationException
@@ -61,6 +62,10 @@ object MonitorDataStore {
 
     private val mutableSnapshots = MutableStateFlow(testSymbols.map { states.getValue(it).snapshot() })
     val snapshots: StateFlow<List<MonitorSymbolSnapshot>> = mutableSnapshots.asStateFlow()
+
+    suspend fun updateAlertConfig(config: AlertConfig) {
+        refreshMutex.withLock { monitors.values.forEach { it.updateConfig(config) } }
+    }
 
     suspend fun refreshAll() {
         refreshMutex.withLock {
@@ -128,6 +133,7 @@ object MonitorDataStore {
             state.lastCompleteCycleMs = now
             state.queueHistory.add(now to output.queueVolume)
             while (state.queueHistory.size > 225) state.queueHistory.removeAt(0)
+            AlertCenter.publish(output.alerts)
             DiagnosticLog.i(TAG, "ANALYSIS_UPDATED symbol=${state.symbol} time=$now queueVolume=${output.queueVolume}")
         } else {
             DiagnosticLog.w(TAG, "ANALYSIS_SKIPPED symbol=${state.symbol} reason=one_or_more_APIs_failed")

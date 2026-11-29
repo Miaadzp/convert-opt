@@ -12,6 +12,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import ir.miaad.optionheatmap.core.alerts.AlertCenter
+import ir.miaad.optionheatmap.core.settings.SettingsRepository
 import ir.miaad.optionheatmap.core.service.DataSyncService
 import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
 
@@ -34,6 +36,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         DiagnosticLog.initialize(this)
+        SettingsRepository.initialize(this)
+        AlertCenter.initialize(this)
 
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),

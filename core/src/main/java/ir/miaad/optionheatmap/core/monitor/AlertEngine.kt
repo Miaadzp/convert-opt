@@ -37,8 +37,12 @@ fun shortNum(n: Double): String = when {
 /** وضعیت و منطق رصد یک نماد. برای هر نماد یک نمونه جدا بسازید. */
 class SymbolMonitor(
     val symbol: String,
-    private val config: AlertConfig = AlertConfig()
+    initialConfig: AlertConfig = AlertConfig()
 ) {
+    private var config: AlertConfig = initialConfig
+
+    fun updateConfig(newConfig: AlertConfig) { config = newConfig }
+
     private data class QPoint(val t: Long, val q: Double)
     private data class VPoint(val t: Long, val vol: Double)
 

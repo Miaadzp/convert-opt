@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ir.miaad.optionheatmap.core.alerts.AlertEntry
 import java.util.Locale
 import kotlin.math.abs
 
@@ -93,9 +94,18 @@ private const val W_RATIO = 1.0f
 private const val W_SPARK = 1.4f
 
 @Composable
-fun MonitorScreen(rows: List<MonitorRow> = emptyList()) {
+fun MonitorScreen(
+    rows: List<MonitorRow> = emptyList(),
+    alerts: List<AlertEntry> = emptyList(),
+    alertFontSp: Float = 10f,
+    animationDurationMs: Int = 1_500,
+    onDismissAlert: (String) -> Unit = {},
+    onSettingsClick: () -> Unit = {},
+    onHistoryClick: () -> Unit = {}
+) {
     Column(Modifier.fillMaxSize().background(MonitorColors.Dark)) {
-        TopBar()
+        TopBar(onSettingsClick, onHistoryClick)
+        AlertBanner(alerts, alertFontSp, animationDurationMs, onDismissAlert)
         HeaderRow()
         if (rows.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -110,7 +120,7 @@ fun MonitorScreen(rows: List<MonitorRow> = emptyList()) {
 }
 
 @Composable
-private fun TopBar() {
+private fun TopBar(onSettingsClick: () -> Unit, onHistoryClick: () -> Unit) {
     var monitorOn by remember { mutableStateOf(true) }
     var soundOn by remember { mutableStateOf(true) }
     Row(
@@ -124,12 +134,11 @@ private fun TopBar() {
             verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             CheckLine("رصد روشن", monitorOn) { monitorOn = it }
-            CheckLine("صدا و لرزش", soundOn) { soundOn = it }
         }
-        TopButton("تنظیمات", accent = true)
-        TopButton("فهرست هشدارها")
-        TopButton("ساختار رصد")
-        TopButton("واچ‌لیست")
+        TopButton("تنظیمات", accent = true, onClick = onSettingsClick)
+        TopButton("فهرست هشدارها", onClick = onHistoryClick)
+        TopButton("ساختار رصد", onClick = {})
+        TopButton("واچ‌لیست", onClick = {})
     }
 }
 
@@ -149,11 +158,11 @@ private fun CheckLine(label: String, checked: Boolean, onChange: (Boolean) -> Un
 }
 
 @Composable
-private fun TopButton(label: String, accent: Boolean = false) {
+private fun TopButton(label: String, accent: Boolean = false, onClick: () -> Unit) {
     Box(
         Modifier.clip(RoundedCornerShape(10.dp))
             .background(if (accent) MonitorColors.Accent else MonitorColors.Light)
-            .clickable { }
+            .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {

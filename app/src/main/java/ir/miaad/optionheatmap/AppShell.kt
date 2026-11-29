@@ -1,5 +1,6 @@
 package ir.miaad.optionheatmap
 
+import ir.miaad.optionheatmap.core.alerts.AlertCenter
 import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,6 +22,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,6 +32,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ir.miaad.optionheatmap.core.settings.AppSettings
+import ir.miaad.optionheatmap.core.settings.SettingsRepository
+import ir.miaad.optionheatmap.monitoroption.AlertHistoryScreen
 import ir.miaad.optionheatmap.core.monitor.DataFreshness
 import ir.miaad.optionheatmap.core.monitor.MonitorDataStore
 import ir.miaad.optionheatmap.core.monitor.MonitorSymbolSnapshot
@@ -38,6 +43,7 @@ import ir.miaad.optionheatmap.monitoroption.MonitorColors
 import ir.miaad.optionheatmap.monitoroption.MonitorRow
 import ir.miaad.optionheatmap.monitoroption.MonitorScreen
 import ir.miaad.optionheatmap.monitoroption.QueueState
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -49,8 +55,18 @@ private val TAB_TITLES = listOf("رصد صف", "آپشن", "جزئیات سفا�
 @Composable
 fun AppShell(onExportDiagnostic: () -> Unit) {
     var tab by remember { mutableIntStateOf(0) }
+    var settingsOpen by remember { mutableStateOf(false) }
+    var historyOpen by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val settings by SettingsRepository.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
+    val alerts by AlertCenter.visibleAlerts.collectAsStateWithLifecycle()
+    val history by AlertCenter.history.collectAsStateWithLifecycle()
     val snapshots by MonitorDataStore.snapshots.collectAsStateWithLifecycle()
     val rows = remember(snapshots) { snapshots.map { it.toMonitorRow() } }
+
+    LaunchedEffect(settings.visibleAlertCount) {
+        AlertCenter.setVisibleLimit(settings.visibleAlertCount)
+    }
 
     LaunchedEffect(snapshots) {
         DiagnosticLog.i(DIAG_TAG, "SNAPSHOT_RECEIVED count=${snapshots.size} " + snapshots.joinToString {
@@ -66,9 +82,25 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
                         Text("ذخیره گزارش تشخیصی")
                     }
                     Box(Modifier.weight(1f)) {
-                        if (tab == 0) MonitorScreen(rows)
-                        else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text("این تب هنوز ساخته نشده", color = MonitorColors.TextDim)
+                        when {
+                            settingsOpen -> SettingsScreen(
+                                settings = settings,
+                                onSave = { updated -> scope.launch { SettingsRepository.save(updated); settingsOpen = false } },
+                                onClose = { settingsOpen = false }
+                            )
+                            historyOpen -> AlertHistoryScreen(entries = history, onBack = { historyOpen = false })
+                            tab == 0 -> MonitorScreen(
+                                rows = rows,
+                                alerts = alerts,
+                                alertFontSp = settings.alertFontSp,
+                                animationDurationMs = settings.alertAnimationDurationMs,
+                                onDismissAlert = { id -> AlertCenter.dismiss(id) },
+                                onSettingsClick = { settingsOpen = true },
+                                onHistoryClick = { historyOpen = true }
+                            )
+                            else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text("این تب هنوز ساخته نشده", color = MonitorColors.TextDim)
+                            }
                         }
                     }
                     TabBar(selected = tab, onSelect = { tab = it })

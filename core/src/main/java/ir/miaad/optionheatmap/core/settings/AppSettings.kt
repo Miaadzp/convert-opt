@@ -1,0 +1,15 @@
+package ir.miaad.optionheatmap.core.settings
+
+import ir.miaad.optionheatmap.core.monitor.AlertConfig
+
+data class AppSettings(
+    val dropShortPct: Double = 10.0,
+    val dropPeakPct: Double = 20.0,
+    val volumeMultiple: Double = 3.0,
+    val cooldownMs: Long = 30_000L,
+    val visibleAlertCount: Int = 5,
+    val alertFontSp: Float = 10f,
+    val alertAnimationDurationMs: Int = 1_500
+) {
+    fun toAlertConfig() = AlertConfig(dropShortPct, dropPeakPct, volumeMultiple, cooldownMs)
+}

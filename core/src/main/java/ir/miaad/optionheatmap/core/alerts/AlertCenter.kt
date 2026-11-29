@@ -89,7 +89,7 @@ object AlertCenter {
         val context = appContext ?: return@synchronized
         if (alerts.isEmpty()) return@synchronized
         // Snapshot preferences now, at alert-generation time. Later changes affect only future alerts.
-        val symbolSettings = insCode?.takeIf { it.isNotBlank() }?.let(SymbolAlertSettingsRepository::get)
+        val symbolSettings = insCode?.takeIf { it.isNotBlank() }?.let { SymbolAlertSettingsRepository.get(it) }
             ?: ir.miaad.optionheatmap.core.settings.SymbolAlertSettings()
 
         // History and deduplication remain independent of the selected output channels.

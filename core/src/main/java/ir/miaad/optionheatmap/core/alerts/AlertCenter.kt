@@ -7,6 +7,7 @@ import ir.miaad.optionheatmap.core.monitor.AlertKind
 import ir.miaad.optionheatmap.core.notifications.AlertFeedbackManager
 import ir.miaad.optionheatmap.core.notifications.AlertNotificationManager
 import ir.miaad.optionheatmap.core.settings.SettingsRepository
+import ir.miaad.optionheatmap.core.settings.SymbolAlertSettingsRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -84,11 +85,14 @@ object AlertCenter {
         }
     }
 
-    fun publish(alerts: List<Alert>) = synchronized(lock) {
+    fun publish(alerts: List<Alert>, insCode: String?) = synchronized(lock) {
         val context = appContext ?: return@synchronized
         if (alerts.isEmpty()) return@synchronized
+        // Snapshot preferences now, at alert-generation time. Later changes affect only future alerts.
+        val symbolSettings = insCode?.takeIf { it.isNotBlank() }?.let(SymbolAlertSettingsRepository::get)
+            ?: ir.miaad.optionheatmap.core.settings.SymbolAlertSettings()
 
-        // Preserve existing UI/history behavior; notification deduplication remains separate.
+        // History and deduplication remain independent of the selected output channels.
         val added = alerts.map { alert ->
             AlertEntry(UUID.randomUUID().toString(), alert, stableId(alert))
         }
@@ -100,10 +104,12 @@ object AlertCenter {
 
         historyState.value = (added.asReversed() + historyState.value).take(MAX_HISTORY)
         persistHistory()
-        added.forEach { entry ->
-            remainingMs[entry.id] = DISPLAY_DURATION_MS
-            if (visibleState.value.size < visibleLimit) visibleState.value = visibleState.value + entry
-            else waiting.addLast(entry)
+        if (symbolSettings.inAppEnabled) {
+            added.forEach { entry ->
+                remainingMs[entry.id] = DISPLAY_DURATION_MS
+                if (visibleState.value.size < visibleLimit) visibleState.value = visibleState.value + entry
+                else waiting.addLast(entry)
+            }
         }
 
         // Dispatch feedback regardless of UI/FIFO visibility; the manager atomically claims each ID.
@@ -114,10 +120,10 @@ object AlertCenter {
                     AlertFeedbackManager.dispatch(
                         context = context,
                         alertId = entry.notificationKey,
-                        soundEnabled = settings.soundEnabled,
-                        vibrationEnabled = settings.vibrationEnabled
+                        soundEnabled = settings.soundEnabled && (symbolSettings.inAppEnabled || symbolSettings.systemNotificationEnabled),
+                        vibrationEnabled = settings.vibrationEnabled && (symbolSettings.inAppEnabled || symbolSettings.systemNotificationEnabled)
                     )
-                    if (entry in notificationEntries) {
+                    if (symbolSettings.systemNotificationEnabled && entry in notificationEntries) {
                         AlertNotificationManager.post(context, entry, settings)
                     }
                 }

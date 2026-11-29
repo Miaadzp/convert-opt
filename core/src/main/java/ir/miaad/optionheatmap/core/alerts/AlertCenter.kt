@@ -1,6 +1,7 @@
 package ir.miaad.optionheatmap.core.alerts
 
 import android.content.Context
+import android.os.SystemClock
 import ir.miaad.optionheatmap.core.monitor.Alert
 import ir.miaad.optionheatmap.core.monitor.AlertKind
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -15,10 +16,13 @@ data class AlertEntry(val id: String, val alert: Alert)
 object AlertCenter {
     private const val MAX_VISIBLE = 5
     private const val MAX_HISTORY = 300
+    private const val DISPLAY_DURATION_MS = 10_000L
     private const val PREFS = "option_heatmap_alert_history"
     private const val KEY = "history_json"
     private val lock = Any()
     private val waiting = ArrayDeque<AlertEntry>()
+    private val remainingMs = mutableMapOf<String, Long>()
+    private val startedAt = mutableMapOf<String, Long>()
     private var preferences: android.content.SharedPreferences? = null
     private var visibleLimit = MAX_VISIBLE
     private val visibleState = MutableStateFlow<List<AlertEntry>>(emptyList())
@@ -52,27 +56,55 @@ object AlertCenter {
         historyState.value = (added.asReversed() + historyState.value).take(MAX_HISTORY)
         persistHistory()
         added.forEach { entry ->
+            remainingMs[entry.id] = DISPLAY_DURATION_MS
             if (visibleState.value.size < visibleLimit) visibleState.value = visibleState.value + entry
             else waiting.addLast(entry)
         }
     }
 
-    fun dismiss(id: String) = synchronized(lock) {
-        val current = visibleState.value
-        if (current.none { it.id == id }) return@synchronized
-        visibleState.value = current.filterNot { it.id == id }
-        if (waiting.isNotEmpty() && visibleState.value.size < visibleLimit) {
-            visibleState.value = visibleState.value + waiting.removeFirst()
-        }
+    fun startTimer(id: String): Long? = synchronized(lock) {
+        if (visibleState.value.none { it.id == id }) return@synchronized null
+        if (startedAt.containsKey(id)) return@synchronized remainingMs[id]
+        val remaining = remainingMs[id] ?: DISPLAY_DURATION_MS
+        startedAt[id] = SystemClock.elapsedRealtime()
+        remaining
     }
+
+    fun pauseTimer(id: String) = synchronized(lock) {
+        val started = startedAt.remove(id) ?: return@synchronized
+        val elapsed = (SystemClock.elapsedRealtime() - started).coerceAtLeast(0L)
+        remainingMs[id] = ((remainingMs[id] ?: DISPLAY_DURATION_MS) - elapsed).coerceAtLeast(0L)
+    }
+
+    fun expire(id: String) = synchronized(lock) {
+        if (visibleState.value.none { it.id == id }) return@synchronized
+        startedAt.remove(id)
+        remainingMs.remove(id)
+        visibleState.value = visibleState.value.filterNot { it.id == id }
+        promoteWaiting()
+    }
+
+    fun clearAll() = synchronized(lock) {
+        visibleState.value.forEach { remainingMs.remove(it.id); startedAt.remove(it.id) }
+        waiting.forEach { remainingMs.remove(it.id); startedAt.remove(it.id) }
+        visibleState.value = emptyList()
+        waiting.clear()
+    }
+
+    fun dismiss(id: String) = expire(id)
 
     fun setVisibleLimit(count: Int) = synchronized(lock) {
         visibleLimit = count.coerceIn(1, MAX_VISIBLE)
         if (visibleState.value.size > visibleLimit) {
             val moved = visibleState.value.drop(visibleLimit)
+            moved.forEach { pauseTimer(it.id) }
             visibleState.value = visibleState.value.take(visibleLimit)
             moved.asReversed().forEach { waiting.addFirst(it) }
         }
+        promoteWaiting()
+    }
+
+    private fun promoteWaiting() {
         while (visibleState.value.size < visibleLimit && waiting.isNotEmpty()) {
             visibleState.value = visibleState.value + waiting.removeFirst()
         }

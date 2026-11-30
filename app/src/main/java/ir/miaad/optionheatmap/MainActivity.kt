@@ -13,11 +13,15 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import ir.miaad.optionheatmap.core.alerts.AlertCenter
+import ir.miaad.optionheatmap.core.calendar.WorkCalendarRepository
 import ir.miaad.optionheatmap.core.settings.SettingsRepository
 import ir.miaad.optionheatmap.core.data.WatchlistRepository
 import ir.miaad.optionheatmap.core.settings.SymbolAlertSettingsRepository
 import ir.miaad.optionheatmap.core.service.DataSyncService
 import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
@@ -39,6 +43,7 @@ class MainActivity : ComponentActivity() {
 
         DiagnosticLog.initialize(this)
         SettingsRepository.initialize(this)
+        WorkCalendarRepository.initialize(this)
         WatchlistRepository.initialize(this)
         SymbolAlertSettingsRepository.initialize(this)
         AlertCenter.initialize(this)
@@ -48,8 +53,11 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
 
-        // شروع سرویس مستقل از مجوز اعلان است؛ مجوز فقط روی نمایش اعلان اثر دارد.
-        startDataService()
+        // سرویس فقط وقتی تنظیم پایدار رصد روشن باشد شروع می‌شود.
+        lifecycleScope.launch {
+            if (SettingsRepository.settings.first().monitoringEnabled) startDataService()
+            else stopService(Intent(this@MainActivity, DataSyncService::class.java))
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)

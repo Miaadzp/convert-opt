@@ -1,5 +1,10 @@
 package ir.miaad.optionheatmap.core.monitor
 
+import android.content.Context
+import ir.miaad.optionheatmap.core.calendar.WorkCalendarRepository
+import ir.miaad.optionheatmap.core.data.MarketDataReceiver
+import ir.miaad.optionheatmap.core.data.ApiAttemptStatus
+
 import ir.miaad.optionheatmap.core.alerts.AlertCenter
 import ir.miaad.optionheatmap.core.data.InstrumentRepository
 import ir.miaad.optionheatmap.core.data.WatchlistItem
@@ -14,7 +19,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
+import java.util.UUID
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
@@ -62,7 +70,14 @@ object MonitorDataStore {
     private val states = LinkedHashMap<String, MutableSymbolState>()
     private val monitors = LinkedHashMap<String, SymbolMonitor>()
     private val repository = InstrumentRepository()
+    private val receiver = MarketDataReceiver(repository)
     private val refreshMutex = Mutex()
+    private val symbolSemaphore = Semaphore(15)
+
+    fun initialize(context: Context) {
+        WorkCalendarRepository.initialize(context)
+        MarketCycleStore.initialize(context)
+    }
     private val mutableSnapshots = MutableStateFlow<List<MonitorSymbolSnapshot>>(emptyList())
     val snapshots: StateFlow<List<MonitorSymbolSnapshot>> = mutableSnapshots.asStateFlow()
 
@@ -77,8 +92,16 @@ object MonitorDataStore {
                 return@withLock
             }
 
+            if (!WorkCalendarRepository.isMarketWindowOpen()) {
+                DiagnosticLog.i(TAG, "REFRESH_SKIPPED reason=outside_tehran_market_window_or_holiday")
+                return@withLock
+            }
+
+            val cycleId = UUID.randomUUID().toString()
+            val cycleStartedAt = System.currentTimeMillis()
             val allItems = WatchlistRepository.items.value
             val activeItems = allItems.filter { it.enabled }
+            val dueItems = activeItems.filter { MarketCycleStore.shouldAttempt(it.insCode, cycleStartedAt) }
             val currentCodes = allItems.mapTo(HashSet()) { it.insCode }
             states.keys.filterNot { it in currentCodes }.forEach { code ->
                 states.remove(code)
@@ -91,17 +114,19 @@ object MonitorDataStore {
                 }
             }
 
-            DiagnosticLog.i(TAG, "REFRESH_START active=${activeItems.map { "${it.symbol}:${it.insCode}" }}")
+            DiagnosticLog.i(TAG, "REFRESH_START cycle_id=$cycleId activeCount=${activeItems.size} due=${dueItems.map { "${it.symbol}:${it.insCode}" }}")
             coroutineScope {
-                activeItems.mapNotNull { item ->
+                dueItems.mapNotNull { item ->
                     val state = states[item.insCode] ?: return@mapNotNull null
                     async {
-                        try {
-                            refreshSymbol(state)
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (error: Exception) {
-                            logFailure(item.symbol, "SymbolCycle", error)
+                        symbolSemaphore.withPermit {
+                            try {
+                                refreshSymbol(state, cycleId, cycleStartedAt)
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (error: Exception) {
+                                logFailure(item.symbol, "SymbolCycle", error)
+                            }
                         }
                     }
                 }.forEach { it.await() }
@@ -112,57 +137,78 @@ object MonitorDataStore {
         }
     }
 
-    private suspend fun refreshSymbol(state: MutableSymbolState) {
-        if (!WatchlistRepository.isActive(state.insCode) || !SettingsRepository.settings.first().monitoringEnabled) return
-        val now = System.currentTimeMillis()
+    private suspend fun refreshSymbol(
+        state: MutableSymbolState,
+        cycleId: String,
+        cycleStartedAtMs: Long
+    ) {
         val insCode = state.insCode
-        state.infoHealth = state.infoHealth.pending()
-        state.priceHealth = state.priceHealth.pending()
-        state.bestHealth = state.bestHealth.pending()
+        if (!WatchlistRepository.isActive(insCode) || !SettingsRepository.settings.first().monitoringEnabled) return
 
-        val results = coroutineScope {
-            val info = async { capture { repository.fetchDayLimits(insCode) } }
-            val price = async { capture { repository.fetchPriceInfo(insCode) } }
-            val best = async { capture { repository.fetchBestLimit1(insCode) } }
-            Triple(info.await(), price.await(), best.await())
-        }
+        // Every attempt fetches all three endpoints afresh. Results from older attempts are never mixed.
+        val attempt = receiver.receive(cycleId, state.symbol, insCode, cycleStartedAtMs)
+        val recoveryEligible = SettingsRepository.settings.first().monitoringEnabled &&
+            WorkCalendarRepository.isMarketWindowOpen()
+        MarketCycleStore.record(attempt, recoveryEligible)
 
-        if (!WatchlistRepository.isActive(insCode) || !SettingsRepository.settings.first().monitoringEnabled) {
-            DiagnosticLog.i(TAG, "ANALYSIS_SKIPPED symbol=${state.symbol} reason=watchlist_or_master_disabled")
+        state.infoHealth = attempt.info.toHealth(state.infoHealth.lastSuccessMs)
+        state.priceHealth = attempt.price.toHealth(state.priceHealth.lastSuccessMs)
+        state.bestHealth = attempt.best.toHealth(state.bestHealth.lastSuccessMs)
+
+        if (!attempt.complete) {
+            logAttemptFailure(state.symbol, "GetInstrumentInfo", attempt.info)
+            logAttemptFailure(state.symbol, "ClosingPriceInfo", attempt.price)
+            logAttemptFailure(state.symbol, "BestLimits", attempt.best)
+            DiagnosticLog.w(
+                TAG,
+                "SNAPSHOT_INCOMPLETE cycle_id=$cycleId symbol=${state.symbol} insCode=$insCode; prior complete snapshot retained without mixing"
+            )
             return
         }
 
-        logResult(state.symbol, "InstrumentInfo", results.first)
-        logResult(state.symbol, "ClosingPrice", results.second)
-        logResult(state.symbol, "BestLimits", results.third)
-        state.infoHealth = results.first.toHealth(now, state.infoHealth.lastSuccessMs)
-        state.priceHealth = results.second.toHealth(now, state.priceHealth.lastSuccessMs)
-        state.bestHealth = results.third.toHealth(now, state.bestHealth.lastSuccessMs)
-        results.first.getOrNull()?.let { state.limits = it }
-        results.second.getOrNull()?.let { state.price = it }
-        results.third.getOrNull()?.let { state.best = it }
-
-        if (results.first.isSuccess && results.second.isSuccess && results.third.isSuccess) {
-            val tehran = ZonedDateTime.now(ZoneId.of("Asia/Tehran"))
-            val input = MonitorInput(
-                timeMs = now,
-                best = results.third.getOrThrow(),
-                info = results.second.getOrThrow(),
-                limits = results.first.getOrThrow(),
-                preOpen = QueueLogic.isPreOpen(tehran.hour * 60 + tehran.minute)
-            )
-            val output = monitors.getValue(insCode).process(input)
-            state.result = output
-            state.lastCompleteCycleMs = now
-            state.queueHistory.add(now to output.queueVolume)
-            while (state.queueHistory.size > 225) state.queueHistory.removeAt(0)
-            if (WatchlistRepository.isActive(insCode) && SettingsRepository.settings.first().monitoringEnabled) {
-                AlertCenter.publish(output.alerts, insCode)
-            }
-            DiagnosticLog.i(TAG, "ANALYSIS_UPDATED symbol=${state.symbol} insCode=$insCode time=$now queueVolume=${output.queueVolume}")
-        } else {
-            DiagnosticLog.w(TAG, "ANALYSIS_SKIPPED symbol=${state.symbol} reason=one_or_more_APIs_failed")
+        if (!recoveryEligible || !WatchlistRepository.isActive(insCode)) {
+            DiagnosticLog.i(TAG, "SNAPSHOT_NOT_APPLIED cycle_id=$cycleId symbol=${state.symbol} reason=monitor_stopped_or_market_window_closed")
+            return
         }
+
+        val now = attempt.cycleFinishedAtMs
+        val limits = requireNotNull(attempt.limitsData)
+        val price = requireNotNull(attempt.priceData)
+        val best = requireNotNull(attempt.bestData)
+        state.limits = limits
+        state.price = price
+        state.best = best
+
+        val tehran = ZonedDateTime.now(ZoneId.of("Asia/Tehran"))
+        val input = MonitorInput(
+            timeMs = now,
+            best = best,
+            info = price,
+            limits = limits,
+            preOpen = QueueLogic.isPreOpen(tehran.hour * 60 + tehran.minute)
+        )
+        val output = monitors.getValue(insCode).process(input)
+        state.result = output
+        state.lastCompleteCycleMs = now
+        state.queueHistory.add(now to output.queueVolume)
+        while (state.queueHistory.size > 225) state.queueHistory.removeAt(0)
+        if (WatchlistRepository.isActive(insCode) && SettingsRepository.settings.first().monitoringEnabled) {
+            AlertCenter.publish(output.alerts, insCode)
+        }
+        DiagnosticLog.i(TAG, "ANALYSIS_UPDATED cycle_id=$cycleId symbol=${state.symbol} insCode=$insCode time=$now queueVolume=${output.queueVolume}")
+    }
+
+    private fun ApiAttemptStatus.toHealth(previousSuccess: Long?): ApiHealth =
+        if (success) ApiHealth(DataFreshness.FRESH, finishedAtMs)
+        else ApiHealth(DataFreshness.ERROR, previousSuccess, errorMessage ?: exceptionClass ?: "خطای نامشخص")
+
+    private fun logAttemptFailure(symbol: String, api: String, result: ApiAttemptStatus) {
+        if (result.success) return
+        DiagnosticLog.e(
+            TAG,
+            "API_FAILURE symbol=$symbol api=$api url=${result.url} http=${result.httpCode ?: "UNAVAILABLE"} " +
+                "exception=${result.exceptionClass} message=${result.errorMessage} causes=${result.causeChain}"
+        )
     }
 
     private fun logResult(symbol: String, api: String, result: Result<*>) {

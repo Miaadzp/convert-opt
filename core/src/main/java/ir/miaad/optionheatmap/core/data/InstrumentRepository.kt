@@ -135,6 +135,9 @@ class InstrumentRepository(private val api: TsetmcApi = TsetmcApi()) {
     suspend fun fetchPriceInfo(insCode: String): PriceInfo = api.getPriceInfo(insCode)
     suspend fun fetchBestLimit1(insCode: String): BestLimit1 = api.getBestLimit1(insCode)
 
+    fun requestTrace(path: String) =
+        api.requestTrace("https://cdn.tsetmc.com/api/$path")
+
     private fun normalize(value: String): String = value.trim()
         .replace('ي', 'ی').replace('ك', 'ک').replace("\u200c", "").replace(" ", "")
 

@@ -2,6 +2,7 @@ package ir.miaad.optionheatmap
 
 import android.content.Intent
 import android.provider.Settings
+import androidx.core.content.ContextCompat
 import ir.miaad.optionheatmap.core.alerts.AlertCenter
 import ir.miaad.optionheatmap.core.data.WatchlistRepository
 import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
@@ -49,6 +50,7 @@ import ir.miaad.optionheatmap.core.settings.AppSettings
 import ir.miaad.optionheatmap.core.settings.SettingsRepository
 import ir.miaad.optionheatmap.core.settings.SymbolAlertSettings
 import ir.miaad.optionheatmap.core.settings.SymbolAlertSettingsRepository
+import ir.miaad.optionheatmap.core.service.DataSyncService
 import ir.miaad.optionheatmap.monitoroption.AlertHistoryScreen
 import ir.miaad.optionheatmap.core.monitor.DataFreshness
 import ir.miaad.optionheatmap.core.monitor.MonitorDataStore
@@ -71,6 +73,7 @@ private val TAB_TITLES = listOf("رصد صف", "آپشن", "جزئیات سفا�
 fun AppShell(onExportDiagnostic: () -> Unit) {
     var tab by remember { mutableIntStateOf(0) }
     var settingsOpen by remember { mutableStateOf(false) }
+    var calendarOpen by remember { mutableStateOf(false) }
     var historyOpen by remember { mutableStateOf(false) }
     var watchlistOpen by remember { mutableStateOf(false) }
     var selectedSymbol by remember { mutableStateOf<MonitorRow?>(null) }
@@ -117,9 +120,11 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
                     }
                     Box(Modifier.weight(1f)) {
                         when {
+                            calendarOpen -> CalendarScreen(onBack = { calendarOpen = false })
                             settingsOpen -> SettingsScreen(
                                 settings = settings,
                                 notificationStatus = notificationStatus,
+                                onOpenCalendar = { calendarOpen = true },
                                 onOpenNotificationSettings = {
                                     val intent = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
                                         putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
@@ -127,7 +132,21 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
                                     }
                                     context.startActivity(intent)
                                 },
-                                onSave = { updated -> scope.launch { SettingsRepository.save(updated); settingsOpen = false } },
+                                onSave = { updated ->
+                                    scope.launch {
+                                        val monitoringChanged = settings.monitoringEnabled != updated.monitoringEnabled
+                                        SettingsRepository.save(updated)
+                                        if (monitoringChanged) {
+                                            val serviceIntent = Intent(context, DataSyncService::class.java)
+                                            if (updated.monitoringEnabled) {
+                                                ContextCompat.startForegroundService(context, serviceIntent)
+                                            } else {
+                                                context.stopService(serviceIntent)
+                                            }
+                                        }
+                                        settingsOpen = false
+                                    }
+                                },
                                 onClose = { settingsOpen = false }
                             )
                             historyOpen -> AlertHistoryScreen(entries = history, onBack = { historyOpen = false })
@@ -142,9 +161,7 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
                                 onSettingsClick = { settingsOpen = true },
                                 onHistoryClick = { historyOpen = true },
                                 onSymbolLongPress = { row -> if (row.insCode.isNotBlank()) selectedSymbol = row },
-                                monitoringEnabled = settings.monitoringEnabled,
                                 feedbackMasterEnabled = settings.feedbackMasterEnabled,
-                                onMonitoringChange = { enabled -> scope.launch { SettingsRepository.save(settings.copy(monitoringEnabled = enabled)) } },
                                 onFeedbackMasterChange = { enabled -> scope.launch { SettingsRepository.save(settings.copy(feedbackMasterEnabled = enabled)) } },
                                 onWatchlistClick = { watchlistOpen = true }
                             )
@@ -177,7 +194,7 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
                             confirmButton = { TextButton(onClick = { selectedSymbol = null }) { Text("بستن") } }
                         )
                     }
-                    TabBar(selected = tab, onSelect = { tab = it })
+                    if (!calendarOpen) TabBar(selected = tab, onSelect = { tab = it })
                 }
             }
         }

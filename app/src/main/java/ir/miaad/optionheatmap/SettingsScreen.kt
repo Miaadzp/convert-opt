@@ -30,6 +30,7 @@ fun SettingsScreen(
     settings: AppSettings,
     notificationStatus: AlertNotificationStatus,
     onOpenNotificationSettings: () -> Unit,
+    onOpenCalendar: () -> Unit,
     onSave: (AppSettings) -> Unit,
     onClose: () -> Unit
 ) {
@@ -40,6 +41,12 @@ fun SettingsScreen(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("تنظیمات", fontSize = 18.sp)
             TextButton(onClick = onClose) { Text("بستن") }
+        }
+        SettingSwitch("رصد روشن / خاموش", draft.monitoringEnabled) {
+            draft = draft.copy(monitoringEnabled = it)
+        }
+        Button(onClick = onOpenCalendar, modifier = Modifier.fillMaxWidth()) {
+            Text("تقویم تعطیلات")
         }
         TabRow(selectedTabIndex = tab) {
             labels.forEachIndexed { i, label -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(label, fontSize = 10.sp) }) }

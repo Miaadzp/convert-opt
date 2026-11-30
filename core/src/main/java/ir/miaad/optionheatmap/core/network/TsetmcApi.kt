@@ -17,6 +17,7 @@ import java.security.SecureRandom
 import java.security.cert.X509Certificate
 import java.net.URL
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
 
 data class InstrumentSearchHit(
     val insCode: String,
@@ -26,7 +27,21 @@ data class InstrumentSearchHit(
     val expiry: String? = null
 )
 
+data class TsetmcRequestTrace(
+    val url: String,
+    val httpCode: Int?,
+    val startedAtMs: Long,
+    val finishedAtMs: Long,
+    val exceptionClass: String? = null,
+    val errorMessage: String? = null,
+    val causeChain: String? = null
+)
+
 class TsetmcApi {
+    private val requestTraces = ConcurrentHashMap<String, TsetmcRequestTrace>()
+
+    fun requestTrace(url: String): TsetmcRequestTrace? = requestTraces[url]
+
     companion object {
         private const val BASE_URL = "https://cdn.tsetmc.com/api/"
         private const val TIMEOUT_MS = 6_000
@@ -166,6 +181,7 @@ class TsetmcApi {
     private suspend fun getJson(path: String): JSONObject = withContext(Dispatchers.IO) {
         val url = BASE_URL + path
         val startedAt = System.currentTimeMillis()
+        requestTraces.remove(url)
         var statusCode: Int? = null
         var contentType: String? = null
         var bodyBytes = -1
@@ -205,12 +221,27 @@ class TsetmcApi {
                 throw parseError
             }
             DiagnosticLog.i(TAG, "JSON_PARSE_OK url=$url rootKeys=${json.keys().asSequence().toList()}")
+            requestTraces[url] = TsetmcRequestTrace(
+                url = url,
+                httpCode = statusCode,
+                startedAtMs = startedAt,
+                finishedAtMs = System.currentTimeMillis()
+            )
             json
         } catch (error: Exception) {
             val duration = System.currentTimeMillis() - startedAt
             val causes = generateSequence(error as Throwable?) { it.cause }
                 .map { "${it.javaClass.name}: ${it.message}" }
                 .joinToString(" <- ")
+            requestTraces[url] = TsetmcRequestTrace(
+                url = url,
+                httpCode = statusCode,
+                startedAtMs = startedAt,
+                finishedAtMs = System.currentTimeMillis(),
+                exceptionClass = error.javaClass.name,
+                errorMessage = error.message,
+                causeChain = causes
+            )
             DiagnosticLog.e(
                 TAG,
                 "HTTP_FAILURE url=$url status=${statusCode ?: "UNAVAILABLE"} contentType=$contentType bodyBytes=$bodyBytes durationMs=$duration exception=${error.javaClass.name} message=${error.message} causes=$causes\n${DiagnosticLog.stackTrace(error)}"

@@ -110,14 +110,12 @@ fun MonitorScreen(
     onSettingsClick: () -> Unit = {},
     onHistoryClick: () -> Unit = {},
     onSymbolLongPress: (MonitorRow) -> Unit = {},
-    monitoringEnabled: Boolean = true,
     feedbackMasterEnabled: Boolean = true,
-    onMonitoringChange: (Boolean) -> Unit = {},
     onFeedbackMasterChange: (Boolean) -> Unit = {},
     onWatchlistClick: () -> Unit = {}
 ) {
     Column(Modifier.fillMaxSize().background(MonitorColors.Dark)) {
-        TopBar(monitoringEnabled, feedbackMasterEnabled, onMonitoringChange, onFeedbackMasterChange, onSettingsClick, onHistoryClick, onWatchlistClick)
+        TopBar(feedbackMasterEnabled, onFeedbackMasterChange, onSettingsClick, onHistoryClick, onWatchlistClick)
         AlertBanner(alerts, alertFontSp, animationDurationMs, timerActive, onClearAllAlerts)
         HeaderRow()
         if (rows.isEmpty()) {
@@ -136,9 +134,7 @@ fun MonitorScreen(
 
 @Composable
 private fun TopBar(
-    monitoringEnabled: Boolean,
     feedbackMasterEnabled: Boolean,
-    onMonitoringChange: (Boolean) -> Unit,
     onFeedbackMasterChange: (Boolean) -> Unit,
     onSettingsClick: () -> Unit,
     onHistoryClick: () -> Unit,
@@ -154,7 +150,6 @@ private fun TopBar(
                 .padding(horizontal = 8.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
-            CheckLine("رصد روشن", monitoringEnabled, onMonitoringChange)
             CheckLine("صدا/لرزش", feedbackMasterEnabled, onFeedbackMasterChange)
         }
         TopButton("تنظیمات", accent = true, onClick = onSettingsClick)

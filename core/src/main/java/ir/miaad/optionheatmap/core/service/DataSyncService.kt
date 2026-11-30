@@ -13,6 +13,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import ir.miaad.optionheatmap.core.alerts.AlertCenter
+import ir.miaad.optionheatmap.core.calendar.WorkCalendarRepository
 import ir.miaad.optionheatmap.core.monitor.MonitorDataStore
 import ir.miaad.optionheatmap.core.data.WatchlistRepository
 import ir.miaad.optionheatmap.core.settings.SettingsRepository
@@ -42,6 +43,8 @@ class DataSyncService : Service() {
         super.onCreate()
         SettingsRepository.initialize(this)
         WatchlistRepository.initialize(this)
+        WorkCalendarRepository.initialize(this)
+        MonitorDataStore.initialize(this)
         AlertCenter.initialize(this)
         createNotificationChannel()
         acquireWakeLock()
@@ -75,12 +78,18 @@ class DataSyncService : Service() {
                     val settings = SettingsRepository.settings.first()
                     MonitorDataStore.updateAlertConfig(settings.toAlertConfig())
                     AlertCenter.setVisibleLimit(settings.visibleAlertCount)
-                    if (settings.monitoringEnabled) {
+                    if (!settings.monitoringEnabled) {
+                        updateNotification("رصد خاموش است")
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopSelf()
+                        return@launch
+                    }
+                    if (WorkCalendarRepository.isMarketWindowOpen()) {
                         MonitorDataStore.refreshAll()
                         counter++
                         updateNotification("رصد فعال • دور $counter")
                     } else {
-                        updateNotification("رصد متوقف است")
+                        updateNotification("سرویس روشن • خارج از بازه مجاز دریافت")
                     }
                 } catch (error: Exception) {
                     updateNotification("خطای موقت دریافت داده؛ تلاش مجدد...")

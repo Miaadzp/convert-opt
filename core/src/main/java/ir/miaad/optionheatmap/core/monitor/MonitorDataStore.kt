@@ -85,8 +85,16 @@ object MonitorDataStore {
         refreshMutex.withLock { monitors.values.forEach { it.updateConfig(config) } }
     }
 
+    suspend fun syncWatchlist() {
+        refreshMutex.withLock {
+            synchronizeWatchlistLocked()
+            publishActiveSnapshots()
+        }
+    }
+
     suspend fun refreshAll() {
         refreshMutex.withLock {
+            synchronizeWatchlistLocked()
             if (!SettingsRepository.settings.first().monitoringEnabled) {
                 DiagnosticLog.i(TAG, "REFRESH_SKIPPED reason=master_monitor_off")
                 return@withLock
@@ -99,20 +107,8 @@ object MonitorDataStore {
 
             val cycleId = UUID.randomUUID().toString()
             val cycleStartedAt = System.currentTimeMillis()
-            val allItems = WatchlistRepository.items.value
-            val activeItems = allItems.filter { it.enabled }
+            val activeItems = WatchlistRepository.items.value.filter { it.enabled }
             val dueItems = activeItems.filter { MarketCycleStore.shouldAttempt(it.insCode, cycleStartedAt) }
-            val currentCodes = allItems.mapTo(HashSet()) { it.insCode }
-            states.keys.filterNot { it in currentCodes }.forEach { code ->
-                states.remove(code)
-                monitors.remove(code)
-            }
-            activeItems.forEach { item ->
-                if (!states.containsKey(item.insCode)) {
-                    states[item.insCode] = MutableSymbolState(item)
-                    monitors[item.insCode] = SymbolMonitor(item.symbol)
-                }
-            }
 
             DiagnosticLog.i(TAG, "REFRESH_START cycle_id=$cycleId activeCount=${activeItems.size} due=${dueItems.map { "${it.symbol}:${it.insCode}" }}")
             coroutineScope {
@@ -131,10 +127,29 @@ object MonitorDataStore {
                     }
                 }.forEach { it.await() }
             }
-            val stillActive = WatchlistRepository.items.value.filter { it.enabled }
-            mutableSnapshots.value = stillActive.mapNotNull { states[it.insCode]?.snapshot() }
+            publishActiveSnapshots()
             DiagnosticLog.i(TAG, "SNAPSHOT_PUBLISHED count=${mutableSnapshots.value.size}")
         }
+    }
+
+    private fun synchronizeWatchlistLocked() {
+        val allItems = WatchlistRepository.items.value
+        val currentCodes = allItems.mapTo(HashSet()) { it.insCode }
+        states.keys.filterNot { it in currentCodes }.forEach { code ->
+            states.remove(code)
+            monitors.remove(code)
+        }
+        allItems.filter { it.enabled }.forEach { item ->
+            if (!states.containsKey(item.insCode)) {
+                states[item.insCode] = MutableSymbolState(item)
+                monitors[item.insCode] = SymbolMonitor(item.symbol)
+            }
+        }
+    }
+
+    private fun publishActiveSnapshots() {
+        val activeItems = WatchlistRepository.items.value.filter { it.enabled }
+        mutableSnapshots.value = activeItems.mapNotNull { states[it.insCode]?.snapshot() }
     }
 
     private suspend fun refreshSymbol(

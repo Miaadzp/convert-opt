@@ -73,6 +73,13 @@ fun CalendarScreen(onBack: () -> Unit) {
                 if (month == 12) { month = 1; year++ } else month++
             }) { Text("ماه بعد") }
         }
+        if (!WorkCalendarRepository.hasYear(year)) {
+            Text(
+                "اطلاعات تعطیلات رسمی سال $year هنوز در تقویم محلی موجود نیست؛ پس از انتشار فایل سالانه، به‌روزرسانی را انجام بده.",
+                color = Color(0xFFFFC56E),
+                fontSize = 10.sp
+            )
+        }
         Row(Modifier.fillMaxWidth()) {
             calendarWeekNames.forEach { name ->
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -136,7 +143,7 @@ fun CalendarScreen(onBack: () -> Unit) {
         Text("برای تغییر دستی، انگشت را ۱ ثانیه روی روزهای شنبه تا چهارشنبه نگه دار. لمس دوباره، تغییر دستی را حذف می‌کند.", color = Color(0xFFB7C0CC), fontSize = 10.sp)
         Text("نسخه: ${state.version}", color = Color(0xFFB7C0CC), fontSize = 11.sp)
         Text(
-            if (state.lastUpdatedMs > 0) "آخرین به‌روزرسانی: " + SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.US).apply {
+            if (state.lastUpdatedMs > 0) "آخرین بررسی موفق تقویم: " + SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.US).apply {
                 timeZone = TimeZone.getTimeZone("Asia/Tehran")
             }.format(Date(state.lastUpdatedMs)) else "زمان به‌روزرسانی آنلاین هنوز ثبت نشده",
             color = Color(0xFFB7C0CC), fontSize = 10.sp

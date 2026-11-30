@@ -92,6 +92,8 @@ object WorkCalendarRepository {
         return day == 4 || day == 5 // Thursday and Friday
     }
 
+    fun hasYear(year: Int): Boolean = state.value.officialHolidays.any { it.startsWith("$year/") }
+
     fun isOfficialHoliday(date: JalaliDate): Boolean = state.value.officialHolidays.contains(date.key())
 
     fun isHoliday(date: JalaliDate): Boolean {
@@ -152,7 +154,13 @@ object WorkCalendarRepository {
                 Triple(merged, version, System.currentTimeMillis())
             }
             if (result == null) {
-                mutableState.value = mutableState.value.copy(updating = false, message = "تقویم به‌روز است")
+                val checkedAt = System.currentTimeMillis()
+                val saved = preferences?.edit()?.putLong(UPDATED_KEY, checkedAt)?.commit() ?: false
+                mutableState.value = mutableState.value.copy(
+                    lastUpdatedMs = if (saved) checkedAt else mutableState.value.lastUpdatedMs,
+                    updating = false,
+                    message = if (saved) "تقویم به‌روز است" else "تقویم به‌روز است؛ ثبت زمان بررسی ناموفق بود"
+                )
                 return@withLock
             }
             saveOfficial(result.first, result.second, result.third)

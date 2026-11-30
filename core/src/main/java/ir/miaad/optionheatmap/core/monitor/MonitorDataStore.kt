@@ -1,7 +1,6 @@
 package ir.miaad.optionheatmap.core.monitor
 
 import android.content.Context
-import ir.miaad.optionheatmap.core.calendar.WorkCalendarRepository
 import ir.miaad.optionheatmap.core.data.MarketDataReceiver
 import ir.miaad.optionheatmap.core.data.ApiAttemptStatus
 
@@ -75,7 +74,6 @@ object MonitorDataStore {
     private val symbolSemaphore = Semaphore(15)
 
     fun initialize(context: Context) {
-        WorkCalendarRepository.initialize(context)
         MarketCycleStore.initialize(context)
     }
     private val mutableSnapshots = MutableStateFlow<List<MonitorSymbolSnapshot>>(emptyList())
@@ -97,11 +95,6 @@ object MonitorDataStore {
             synchronizeWatchlistLocked()
             if (!SettingsRepository.settings.first().monitoringEnabled) {
                 DiagnosticLog.i(TAG, "REFRESH_SKIPPED reason=master_monitor_off")
-                return@withLock
-            }
-
-            if (!WorkCalendarRepository.isMarketWindowOpen()) {
-                DiagnosticLog.i(TAG, "REFRESH_SKIPPED reason=outside_tehran_market_window_or_holiday")
                 return@withLock
             }
 
@@ -162,8 +155,7 @@ object MonitorDataStore {
 
         // Every attempt fetches all three endpoints afresh. Results from older attempts are never mixed.
         val attempt = receiver.receive(cycleId, state.symbol, insCode, cycleStartedAtMs)
-        val recoveryEligible = SettingsRepository.settings.first().monitoringEnabled &&
-            WorkCalendarRepository.isMarketWindowOpen()
+        val recoveryEligible = SettingsRepository.settings.first().monitoringEnabled
         MarketCycleStore.record(attempt, recoveryEligible)
 
         state.infoHealth = attempt.info.toHealth(state.infoHealth.lastSuccessMs)
@@ -182,7 +174,7 @@ object MonitorDataStore {
         }
 
         if (!recoveryEligible || !WatchlistRepository.isActive(insCode)) {
-            DiagnosticLog.i(TAG, "SNAPSHOT_NOT_APPLIED cycle_id=$cycleId symbol=${state.symbol} reason=monitor_stopped_or_market_window_closed")
+            DiagnosticLog.i(TAG, "SNAPSHOT_NOT_APPLIED cycle_id=$cycleId symbol=${state.symbol} reason=monitor_stopped")
             return
         }
 

@@ -105,6 +105,10 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
         AlertCenter.setVisibleLimit(settings.visibleAlertCount)
     }
 
+    LaunchedEffect(watchlist) {
+        MonitorDataStore.syncWatchlist()
+    }
+
     LaunchedEffect(snapshots) {
         DiagnosticLog.i(DIAG_TAG, "SNAPSHOT_RECEIVED count=${snapshots.size} " + snapshots.joinToString {
             "${it.symbol}(priceNull=${it.price == null},priceValue=${it.price?.lastTrade},bestNull=${it.best == null},limitsNull=${it.limits == null},priceStatus=${it.priceHealth.status},bestStatus=${it.bestHealth.status},infoStatus=${it.infoHealth.status})"

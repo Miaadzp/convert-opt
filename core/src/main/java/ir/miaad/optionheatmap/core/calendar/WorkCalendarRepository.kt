@@ -18,7 +18,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
-import java.util.TimeZone
+import android.icu.util.TimeZone
 import java.util.Locale
 import java.time.ZoneId
 import java.time.ZonedDateTime

@@ -2,9 +2,6 @@ package ir.miaad.optionheatmap.core.calendar
 
 import android.content.Context
 import android.content.SharedPreferences
-import android.icu.util.Calendar
-import android.icu.util.PersianCalendar
-import android.icu.util.ULocale
 import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,7 +15,6 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
-import android.icu.util.TimeZone
 import java.util.Locale
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -71,7 +67,7 @@ object WorkCalendarRepository {
                 val seeded = mapOf(1405 to holidays)
                 saveOfficial(seeded, "1405.1", 0L)
                 mutableState.value = mutableState.value.copy(
-                    officialHolidays = holidays,
+                    officialHolidays = holidays.toSet(),
                     version = "1405.1",
                     message = "تقویم اولیه ۱۴۰۵ از حافظه داخلی بارگذاری شد"
                 )
@@ -81,21 +77,17 @@ object WorkCalendarRepository {
 
     fun currentJalaliDate(): JalaliDate = jalaliDate(System.currentTimeMillis())
 
-    fun monthLength(year: Int, month: Int): Int {
-        val calendar = persianCalendar().apply { set(year, month - 1, 1) }
-        return calendar.getActualMaximum(Calendar.DAY_OF_MONTH)
-    }
+    fun monthLength(year: Int, month: Int): Int = JalaliConverter.monthLength(year, month)
 
     /** Number of blank cells before day 1 when Saturday is the first column. */
     fun firstWeekdayOffset(year: Int, month: Int): Int {
-        val dayOfWeek = persianCalendar().apply { set(year, month - 1, 1) }.get(Calendar.DAY_OF_WEEK)
-        return (dayOfWeek - Calendar.SATURDAY + 7) % 7
+        val javaDay = JalaliConverter.toGregorian(year, month, 1).dayOfWeek.value
+        return (javaDay + 1) % 7
     }
 
     fun isWeekend(date: JalaliDate): Boolean {
-        val day = persianCalendar().apply { set(date.year, date.month - 1, date.day) }
-            .get(Calendar.DAY_OF_WEEK)
-        return day == Calendar.THURSDAY || day == Calendar.FRIDAY
+        val day = JalaliConverter.toGregorian(date.year, date.month, date.day).dayOfWeek.value
+        return day == 4 || day == 5 // Thursday and Friday
     }
 
     fun isOfficialHoliday(date: JalaliDate): Boolean = state.value.officialHolidays.contains(date.key())
@@ -247,9 +239,87 @@ object WorkCalendarRepository {
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
     private fun jalaliDate(epochMs: Long): JalaliDate {
-        val calendar = persianCalendar().apply { timeInMillis = epochMs }
-        return JalaliDate(calendar.get(Calendar.YEAR), calendar.get(Calendar.MONTH) + 1, calendar.get(Calendar.DAY_OF_MONTH))
+        val localDate = LocalDate.ofInstant(Instant.ofEpochMilli(epochMs), ZoneId.of("Asia/Tehran"))
+        return JalaliConverter.fromGregorian(localDate)
+    }
+}
+
+private object JalaliConverter {
+    private val breaks = intArrayOf(-61, 9, 38, 199, 426, 686, 756, 818, 1111, 1181, 1210, 1635, 2060, 2097, 2192, 2262, 2324, 2394, 2456, 3178)
+    private data class JalCal(val gy: Int, val march: Int, val leap: Int)
+
+    fun monthLength(year: Int, month: Int): Int = when {
+        month in 1..6 -> 31
+        month in 7..11 -> 30
+        month == 12 && jalCal(year).leap == 0 -> 30
+        month == 12 -> 29
+        else -> throw IllegalArgumentException("Invalid Jalali month: $month")
     }
 
-    private fun persianCalendar() = PersianCalendar(TimeZone.getTimeZone("Asia/Tehran"), ULocale("fa_IR"))
+    fun fromGregorian(date: LocalDate): JalaliDate {
+        var year = date.year - 621
+        val cal = jalCal(year)
+        val firstFarvardin = g2d(date.year, 3, cal.march)
+        var dayOffset = (date.toEpochDay() + 2_440_588L).toInt() - firstFarvardin
+        if (dayOffset >= 0) {
+            if (dayOffset <= 185) {
+                val month = 1 + div(dayOffset, 31)
+                val day = mod(dayOffset, 31) + 1
+                return JalaliDate(year, month, day)
+            }
+            dayOffset -= 186
+        } else {
+            year -= 1
+            dayOffset += 179
+            if (cal.leap == 1) dayOffset += 1
+        }
+        val month = 7 + div(dayOffset, 30)
+        val day = mod(dayOffset, 30) + 1
+        return JalaliDate(year, month, day)
+    }
+
+    fun toGregorian(year: Int, month: Int, day: Int): LocalDate {
+        require(month in 1..12 && day in 1..monthLength(year, month)) { "Invalid Jalali date" }
+        return LocalDate.ofEpochDay(j2d(year, month, day).toLong() - 2_440_588L)
+    }
+
+    private fun jalCal(jy: Int): JalCal {
+        val gy = jy + 621
+        var leapJ = -14
+        var jp = breaks[0]
+        var jump = 0
+        for (i in 1 until breaks.size) {
+            val jm = breaks[i]
+            jump = jm - jp
+            if (jy < jm) break
+            leapJ += div(jump, 33) * 8 + div(mod(jump, 33), 4)
+            jp = jm
+        }
+        var n = jy - jp
+        leapJ += div(n, 33) * 8 + div(mod(n, 33) + 3, 4)
+        if (mod(jump, 33) == 4 && jump - n == 4) leapJ++
+        val leapG = div(gy, 4) - div((div(gy, 100) + 1) * 3, 4) - 150
+        val march = 20 + leapJ - leapG
+        if (jump - n < 6) n = n - jump + div(jump + 4, 33) * 33
+        var leap = mod(mod(n + 1, 33) - 1, 4)
+        if (leap == -1) leap = 4
+        return JalCal(gy, march, leap)
+    }
+
+    private fun g2d(gy: Int, gm: Int, gd: Int): Int {
+        val monthShift = div(gm - 8, 6)
+        return div((gy + monthShift + 100100) * 1461, 4) +
+            div(153 * mod(gm + 9, 12) + 2, 5) + gd - 34_840_408 -
+            div(div(gy + 100100 + monthShift, 100) * 3, 4) + 752
+    }
+
+    private fun j2d(jy: Int, jm: Int, jd: Int): Int {
+        val cal = jalCal(jy)
+        return g2d(cal.gy, 3, cal.march) +
+            (jm - 1) * 31 - div(jm, 7) * (jm - 7) + jd - 1
+    }
+
+    // Match jalaali-js integer division/remainder semantics (truncate toward zero).
+    private fun div(a: Int, b: Int): Int = a / b
+    private fun mod(a: Int, b: Int): Int = a % b
 }

@@ -65,18 +65,17 @@ class TsetmcApi {
         val rows = root.optJSONArray("instrumentSearch") ?: root.keys().asSequence()
             .mapNotNull { root.optJSONArray(it) }.firstOrNull()
             ?: throw IOException("پاسخ جست‌وجو فاقد فهرست ابزارهاست")
-        return buildList {
+        val hits = buildList {
             for (i in 0 until rows.length()) {
                 val row = rows.optJSONObject(i) ?: continue
                 val code = firstNonBlank(row, "insCode", "inscode", "InsCode")
                 val ticker = firstNonBlank(row, "lVal18AFC", "lva", "symbol")
                 val fullName = firstNonBlank(row, "lVal30", "lvc", "name")
-                // ابزارهای عمومی از این مسیر می‌آیند؛ قراردادهای اختیار جداگانه دریافت می‌شوند.
-                if (code.isNotEmpty() && ticker.isNotEmpty()) {
-                    add(InstrumentSearchHit(code, ticker, fullName))
-                }
+                if (code.isNotEmpty() && ticker.isNotEmpty()) add(InstrumentSearchHit(code, ticker, fullName))
             }
         }
+        DiagnosticLog.i(TAG, "MODEL_PARSE_OK endpoint=GetInstrumentSearch rootRows=${rows.length()} extractedHits=${hits.size} requiredFields=insCode,symbol")
+        hits
     }
 
 
@@ -86,7 +85,7 @@ class TsetmcApi {
         val rows = root.optJSONArray("instrumentOptMarketWatch")
             ?: throw IOException("پاسخ دیده‌بان اختیار فاقد instrumentOptMarketWatch است")
 
-        return buildList {
+        val contracts = buildList {
             for (i in 0 until rows.length()) {
                 val row = rows.optJSONObject(i) ?: continue
                 for (side in listOf("C", "P")) {
@@ -94,7 +93,6 @@ class TsetmcApi {
                     val ticker = firstNonBlank(row, "lVal18AFC_$side")
                     val fullName = firstNonBlank(row, "lVal30_$side")
                     if (code.isEmpty() || ticker.isEmpty() || fullName.isEmpty()) continue
-
                     val normalizedName = normalizeOptionText(fullName)
                     val match = OPTION_NAME_REGEX.find(normalizedName)
                     if (!normalizedName.startsWith("اختیار") && match == null) continue
@@ -102,12 +100,12 @@ class TsetmcApi {
                         if (it == "جوانه.ک") "جوانه کوچک" else it
                     }
                     val expiry = match?.groupValues?.get(4)?.let(::parseJalaliExpiry)
-                    // اگر قالب نام یک قرارداد جدید متفاوت باشد، خود قرارداد را حذف نمی‌کنیم؛
-                    // فقط فیلدهای استخراجی base/expiry خالی می‌مانند.
                     add(InstrumentSearchHit(code, ticker, fullName, baseSymbol, expiry))
                 }
             }
         }
+        DiagnosticLog.i(TAG, "MODEL_PARSE_OK endpoint=GetInstrumentOptionMarketWatch rootRows=${rows.length()} extractedContracts=${contracts.size} requiredFields=insCode,symbol,fullName")
+        contracts
     }
 
     private fun normalizeOptionText(value: String): String = value
@@ -153,6 +151,7 @@ class TsetmcApi {
         val max = requiredDouble(threshold, "psGelStaMax")
         val min = requiredDouble(threshold, "psGelStaMin")
         if (max <= 0.0 || min <= 0.0) throw IOException("حدود مجاز قیمت نامعتبر است")
+        DiagnosticLog.i(TAG, "MODEL_PARSE_OK endpoint=GetInstrumentInfo requiredFields=psGelStaMax,psGelStaMin extracted=2/2")
         return DayLimits(max, min)
     }
 
@@ -164,12 +163,14 @@ class TsetmcApi {
         val lastTrade = positiveDoubleOrNull(info, "pDrCotVal")
             ?: positiveDoubleOrNull(info, "pClosing")
             ?: throw IOException("فیلدهای pDrCotVal و pClosing قیمت معتبر ندارند")
-        return PriceInfo(
+        val price = PriceInfo(
             lastTrade = lastTrade,
             yesterday = requiredDouble(info, "priceYesterday"),
             totalVolume = requiredDouble(info, "qTotTran5J"),
             cEtaval = state?.optString("cEtaval", null)
         )
+        DiagnosticLog.i(TAG, "MODEL_PARSE_OK endpoint=ClosingPriceInfo requiredFields=lastTrade,priceYesterday,qTotTran5J extracted=3/3 cEtavalPresent=${!price.cEtaval.isNullOrBlank()}")
+        return price
     }
 
     suspend fun getClientType(insCode: String): ClientTypeInfo {
@@ -183,7 +184,8 @@ class TsetmcApi {
             }
             return 0.0
         }
-        return ClientTypeInfo(
+        val recognized = listOf("buy_I_Volume", "Buy_I_Volume", "sell_I_Volume", "Sell_I_Volume", "buy_N_Volume", "Buy_N_Volume", "sell_N_Volume", "Sell_N_Volume", "buy_CountI", "Buy_CountI", "sell_CountI", "Sell_CountI").count { info.has(it) && !info.isNull(it) }
+        val result = ClientTypeInfo(
             buyI = value("buy_I_Volume", "Buy_I_Volume"),
             sellI = value("sell_I_Volume", "Sell_I_Volume"),
             buyN = value("buy_N_Volume", "Buy_N_Volume"),
@@ -191,14 +193,16 @@ class TsetmcApi {
             buyICount = value("buy_CountI", "Buy_CountI"),
             sellICount = value("sell_CountI", "Sell_CountI")
         )
+        DiagnosticLog.i(TAG, "MODEL_PARSE_OK endpoint=ClientType recognizedKeys=$recognized/12")
+        return result
     }
 
     suspend fun getBestLimits(insCode: String): BestLimitsResult {
         val rows = getBestLimitsRows(insCode)
-        return BestLimitsResult(
-            bestLimit1 = parseBestLimit1(rows),
-            bestLimits5 = parseBestLimits5(rows)
-        )
+        val best1 = parseBestLimit1(rows)
+        val best5 = parseBestLimits5(rows)
+        DiagnosticLog.i(TAG, "MODEL_PARSE_OK endpoint=BestLimits rows=${rows.length()} level1Fields=4/4 levels5Present=${best5 != null}")
+        return BestLimitsResult(bestLimit1 = best1, bestLimits5 = best5)
     }
 
     suspend fun getBestLimit1(insCode: String): BestLimit1 =

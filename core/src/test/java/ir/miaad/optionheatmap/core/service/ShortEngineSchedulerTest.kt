@@ -20,17 +20,21 @@ class ShortEngineSchedulerTest {
     private val item = WatchlistItem("123", "نماد", "نماد آزمایشی")
 
     @Test
-    fun refreshIntervalIsMeasuredBetweenCycleStartsWhenProcessingIsShorter() = runBlocking {
+    fun refreshIntervalIsMeasuredBetweenCycleStartsForMultiSymbolCycle() = runBlocking {
         val starts = CopyOnWriteArrayList<Long>()
+        val items = (1..4).map { index ->
+            WatchlistItem(index.toString(), "SYM$index", "نماد $index")
+        }
         val scheduler = ShortEngineScheduler(
             settingsFlowProvider = { MutableStateFlow(AppSettings(flowRefreshSeconds = 1, smartRefreshSeconds = 120)) },
-            watchlistProvider = { listOf(item) },
-            flowCycleOverride = {
+            watchlistProvider = {
                 starts += System.nanoTime()
-                delay(25)
+                items
             },
+            flowCycleOverride = { delay(35) },
             smartCycleOverride = { delay(10_000) },
-            intervalScale = 0.1
+            intervalScale = 0.15,
+            workerCount = 2
         )
         val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
         scheduler.start(scope)
@@ -41,7 +45,7 @@ class ShortEngineSchedulerTest {
         scope.cancel()
 
         val intervals = starts.zipWithNext { a, b -> (b - a) / 1_000_000L }
-        assertTrue("processing time must not be added to refresh interval: $intervals", intervals.all { it in 75L..170L })
+        assertTrue("processing time must not be added to refresh interval: $intervals", intervals.all { it in 120L..190L })
     }
 
     @Test
@@ -52,7 +56,7 @@ class ShortEngineSchedulerTest {
             watchlistProvider = { listOf(item) },
             flowCycleOverride = {
                 starts += System.nanoTime()
-                delay(65)
+                delay(100)
             },
             smartCycleOverride = { delay(10_000) },
             intervalScale = 0.02
@@ -66,7 +70,7 @@ class ShortEngineSchedulerTest {
         scope.cancel()
 
         val intervals = starts.zipWithNext { a, b -> (b - a) / 1_000_000L }
-        assertTrue("long cycles should not receive an additional refresh delay: $intervals", intervals.all { it in 60L..180L })
+        assertTrue("long cycles should not receive an additional refresh delay: $intervals", intervals.all { it in 85L..115L })
     }
 
     @Test

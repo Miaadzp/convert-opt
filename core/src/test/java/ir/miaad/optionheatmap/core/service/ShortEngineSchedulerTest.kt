@@ -22,16 +22,17 @@ class ShortEngineSchedulerTest {
     @Test
     fun refreshIntervalIsMeasuredBetweenCycleStartsForMultiSymbolCycle() = runBlocking {
         val starts = CopyOnWriteArrayList<Long>()
+        val processed = AtomicInteger()
         val items = (1..4).map { index ->
             WatchlistItem(index.toString(), "SYM$index", "نماد $index")
         }
         val scheduler = ShortEngineScheduler(
             settingsFlowProvider = { MutableStateFlow(AppSettings(flowRefreshSeconds = 1, smartRefreshSeconds = 120)) },
-            watchlistProvider = {
-                starts += System.nanoTime()
-                items
+            watchlistProvider = { items },
+            flowCycleOverride = {
+                if (processed.getAndIncrement() % items.size == 0) starts += System.nanoTime()
+                delay(35)
             },
-            flowCycleOverride = { delay(35) },
             smartCycleOverride = { delay(10_000) },
             intervalScale = 0.15,
             workerCount = 2

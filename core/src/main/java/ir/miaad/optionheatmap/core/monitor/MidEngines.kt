@@ -71,7 +71,8 @@ class FlowMidEngine {
         var score=0.0
         score+=(ofi15*6.0).coerceIn(-3.5,3.5)
         score+=(ofi60*3.0).coerceIn(-3.0,3.0)
-        score+=((if(v30.avg.isFinite())v30.avg else 0.0)*2.0).coerceIn(-1.5,1.5)
+        val voiAverage=if(v30.avg==0.0||v30.avg.isNaN())0.0 else v30.avg
+        score+=(voiAverage*2.0).coerceIn(-1.5,1.5)
         if(p60.n>=2){
             val p0=state.history.sampleAt(max(0,state.history.size-p60.n)).price
             val p1=state.history.sampleAt(state.history.size-1).price
@@ -106,13 +107,14 @@ class SmartMoneyMidEngine {
         val pow30=state.history.sum(30L*60L*1000L){it.power}
         val voi30=state.history.sum(30L*60L*1000L){it.voi}
         var score=0.0
-        val indAverage=if(ind60.avg.isFinite())ind60.avg else 0.0
+        val indAverage=if(ind60.avg==0.0||ind60.avg.isNaN())0.0 else ind60.avg
         score+=(tanh(indAverage/5e6)*4.0).coerceIn(-3.0,3.0)
         val powerAverage=if(pow30.avg==0.0||pow30.avg.isNaN())1.0 else pow30.avg
         if(powerAverage>=1.5)score+=1.4 else if(powerAverage<=0.7)score-=1.4
         if(leg60.avg>0.0&&indAverage>0.0)score+=1.0
         if(leg60.avg<0.0&&indAverage<0.0)score-=1.0
-        score+=((if(voi30.avg.isFinite())voi30.avg else 0.0)*2.0).coerceIn(-1.2,1.2)
+        val voiAverage=if(voi30.avg==0.0||voi30.avg.isNaN())0.0 else voi30.avg
+        score+=(voiAverage*2.0).coerceIn(-1.2,1.2)
         if(ind60.n<2)score*=0.55
         score=score.coerceIn(-10.0,10.0)
         val bias=if(score>=3.0)"خرید میانی" else if(score<=-3.0)"فروش میانی" else "خنثی"

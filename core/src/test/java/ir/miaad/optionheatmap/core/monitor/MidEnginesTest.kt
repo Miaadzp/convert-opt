@@ -15,7 +15,7 @@ class MidEnginesTest {
     private fun flow(t:Long,ofi:Double=0.2,voi:Double=0.2,price:Double=100.0)=FlowEngineResult(
         "نماد","flow",t,price,1000.0,FlowEngineMetrics(0.0,ofi,0.0,voi,0.0,0.0,0.0,0.0,0.0,"خنثی",100.0,100.0,200.0,200.0))
     private fun smart(t:Long,ind:Double=2e6,leg:Double=1e6,power:Double=2.0,voi:Double=0.2,price:Double=100.0)=SmartMoneyEngineResult(
-        "نماد","smart",t,price,1000.0,SmartMoneyEngineMetrics(0.0,power,leg,ind,"خنثی",false,false,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,"خنثی",voi))
+        "نماد","smart",t,price,1000.0,SmartMoneyEngineMetrics(0.0,power,leg,ind,"خنثی",false,false,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,"خنثی",voi))
 
     @Test fun replacementUpdatesTButKeepsLastMidSampleClock(){
         val h=history();assertTrue(h.push(H(1000,1.0),1000,60))
@@ -56,6 +56,10 @@ class MidEnginesTest {
     }
     @Test fun repeatedTimestampDoesNotAddSampleWithoutFreshShortData(){
         val e=FlowMidEngine();val src=flow(10000);assertEquals(1,e.process(src,60).metrics.samples);assertEquals(1,e.process(src,60).metrics.samples)
+    }
+    @Test fun aThirtySecondMidGapCannotCreateSamplesWithoutNewSixtySecondShortReads(){
+        val e=FlowMidEngine();e.process(flow(1000),30);e.process(flow(61000),30)
+        assertEquals(2,e.results.value.getValue("flow").metrics.samples)
     }
     @Test fun flowAndSmartMidKeepIndependentSamplingClocks(){
         val f=FlowMidEngine();val s=SmartMoneyMidEngine();f.process(flow(1000),30);s.process(smart(1000),60);f.process(flow(31000),30);s.process(smart(31000),60)

@@ -215,4 +215,24 @@ class ShortEngineSchedulerTest {
         scheduler.stop()
         scope.cancel()
     }
+    @Test
+    fun changingMidRefreshDoesNotRestartTheShortRefreshLoop() = runBlocking {
+        val settings = MutableStateFlow(AppSettings(flowRefreshSeconds = 120, smartRefreshSeconds = 120))
+        val flowCalls = AtomicInteger()
+        val scheduler = ShortEngineScheduler(
+            settingsFlowProvider = { settings },
+            watchlistProvider = { listOf(item) },
+            flowCycleOverride = { flowCalls.incrementAndGet() },
+            smartCycleOverride = { delay(10_000) },
+            intervalScale = 0.01
+        )
+        val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+        scheduler.start(scope)
+        withTimeout(500) { while (flowCalls.get() == 0) delay(5) }
+        settings.value = settings.value.copy(flowMidRefreshSeconds = 90)
+        delay(100)
+        assertEquals("mid refresh edits must not restart short polling", 1, flowCalls.get())
+        scheduler.stop()
+        scope.cancel()
+    }
 }

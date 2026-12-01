@@ -20,7 +20,12 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
@@ -46,6 +51,8 @@ class ShortEngineScheduler(
     },
     private val midEngineCoordinator: MidEngineCoordinator = MidEngineCoordinator(errorLogger = errorLogger)
 ) {
+    private val flowMidRefreshSeconds = MutableStateFlow(60)
+    private val smartMidRefreshSeconds = MutableStateFlow(60)
     private var supervisor: Job? = null
 
     init {
@@ -56,11 +63,25 @@ class ShortEngineScheduler(
     fun start(scope: CoroutineScope) {
         if (supervisor?.isActive == true) return
         supervisor = scope.launch {
-            settingsFlowProvider().collectLatest { settings ->
-                if (!settings.monitoringEnabled) return@collectLatest
-                coroutineScope {
-                    launch { runFlowLoop(settings.flowRefreshSeconds, settings.flowMidRefreshSeconds) }
-                    launch { runSmartLoop(settings.smartRefreshSeconds, settings.smartMidRefreshSeconds) }
+            val initial = settingsFlowProvider().first()
+            flowMidRefreshSeconds.value = initial.flowMidRefreshSeconds
+            smartMoneyMidRefreshSeconds.value = initial.smartMidRefreshSeconds
+            coroutineScope {
+                launch {
+                    settingsFlowProvider().map { it.flowMidRefreshSeconds }.distinctUntilChanged()
+                        .collect { flowMidRefreshSeconds.value = it }
+                }
+                launch {
+                    settingsFlowProvider().map { it.smartMidRefreshSeconds }.distinctUntilChanged()
+                        .collect { smartMoneyMidRefreshSeconds.value = it }
+                }
+                launch {
+                    settingsFlowProvider().map { it.monitoringEnabled to it.flowRefreshSeconds }.distinctUntilChanged()
+                        .collectLatest { (enabled, refresh) -> if (enabled) runFlowLoop(refresh) }
+                }
+                launch {
+                    settingsFlowProvider().map { it.monitoringEnabled to it.smartRefreshSeconds }.distinctUntilChanged()
+                        .collectLatest { (enabled, refresh) -> if (enabled) runSmartLoop(refresh) }
                 }
             }
         }
@@ -71,15 +92,15 @@ class ShortEngineScheduler(
         supervisor = null
     }
 
-    private suspend fun runFlowLoop(refreshSeconds: Int, midRefreshSeconds: Int) {
+    private suspend fun runFlowLoop(refreshSeconds: Int) {
         runEngineLoop(refreshSeconds, "FLOW") { item ->
-            if (flowCycleOverride != null) flowCycleOverride.invoke(item) else processFlow(item, midRefreshSeconds)
+            if (flowCycleOverride != null) flowCycleOverride.invoke(item) else processFlow(item)
         }
     }
 
-    private suspend fun runSmartLoop(refreshSeconds: Int, midRefreshSeconds: Int) {
+    private suspend fun runSmartLoop(refreshSeconds: Int) {
         runEngineLoop(refreshSeconds, "SMART") { item ->
-            if (smartCycleOverride != null) smartCycleOverride.invoke(item) else processSmart(item, midRefreshSeconds)
+            if (smartCycleOverride != null) smartCycleOverride.invoke(item) else processSmart(item)
         }
     }
 
@@ -138,7 +159,7 @@ class ShortEngineScheduler(
         }
     }
 
-    private suspend fun processFlow(item: WatchlistItem, midRefreshSeconds: Int) = supervisorScope {
+    private suspend fun processFlow(item: WatchlistItem) = supervisorScope {
         // Independent endpoints start concurrently. A failed endpoint must not cancel the other request.
         val bestRequest = async {
             MarketDataRequestCoordinator.execute("BestLimits/${item.insCode}") {
@@ -157,10 +178,10 @@ class ShortEngineScheduler(
             priceRequest.await(),
             System.currentTimeMillis()
         )
-        midEngineCoordinator.onFlowShortResult(shortResult, midRefreshSeconds)
+        midEngineCoordinator.onFlowShortResult(shortResult, flowMidRefreshSeconds.value)
     }
 
-    private suspend fun processSmart(item: WatchlistItem, midRefreshSeconds: Int) = supervisorScope {
+    private suspend fun processSmart(item: WatchlistItem) = supervisorScope {
         // ClientType failure skips only this symbol's Smart Money cycle and leaves sibling requests isolated.
         val bestRequest = async {
             MarketDataRequestCoordinator.execute("BestLimits/${item.insCode}") {
@@ -185,7 +206,7 @@ class ShortEngineScheduler(
             clientRequest.await(),
             System.currentTimeMillis()
         )
-        midEngineCoordinator.onSmartMoneyShortResult(shortResult, midRefreshSeconds)
+        midEngineCoordinator.onSmartMoneyShortResult(shortResult, smartMoneyMidRefreshSeconds.value)
     }
 
     private fun intervalMs(seconds: Int): Long =

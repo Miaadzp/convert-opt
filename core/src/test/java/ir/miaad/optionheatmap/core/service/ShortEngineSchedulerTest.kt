@@ -56,21 +56,21 @@ class ShortEngineSchedulerTest {
             watchlistProvider = { listOf(item) },
             flowCycleOverride = {
                 starts += System.nanoTime()
-                delay(100)
+                delay(250)
             },
             smartCycleOverride = { delay(10_000) },
-            intervalScale = 0.02
+            intervalScale = 0.1
         )
         val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
         scheduler.start(scope)
-        withTimeout(1_500) {
+        withTimeout(2_000) {
             while (starts.size < 3) delay(5)
         }
         scheduler.stop()
         scope.cancel()
 
         val intervals = starts.zipWithNext { a, b -> (b - a) / 1_000_000L }
-        assertTrue("long cycles should not receive an additional refresh delay: $intervals", intervals.all { it in 85L..150L })
+        assertTrue("long cycles should not receive an additional refresh delay: $intervals", intervals.all { it in 230L..320L })
     }
 
     @Test

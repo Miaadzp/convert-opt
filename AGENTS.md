@@ -77,3 +77,42 @@ The market-hours gate was temporarily removed for diagnosis in `DataSyncService.
 - If a check was not run or its result is unavailable, say so plainly.
 - Do not add automated tests or test dependencies unless the project owner explicitly approves them.
 - Commit, push, create PRs, and merge only in accordance with the explicit permissions and repository rules described in `Claud.md`. Do not infer permission for one Git operation from permission for another.
+
+## 7. Project team structure and responsibilities
+
+The project uses the following role separation. This is the required operating model for every implementation stage:
+
+### ATLAS — Technical Lead / Project Manager
+- Owns technical management and oversight of the whole project.
+- Converts the approved product scope into bounded, actionable work packages.
+- Selects task ownership, sequences dependencies, coordinates the agents, and prevents conflicting edits.
+- Makes routine technical decisions within the approved architecture and scope.
+- Reviews integration, architecture, compatibility, risks, and agent deliverables.
+- Tracks verification evidence and reports progress, blockers, and decisions to the project owner.
+- **Must not implement product code or directly edit application/source-code files.** ATLAS may inspect code, review diffs, define interfaces, write task instructions, and update project-management documentation such as this file.
+- Must never claim an agent was assigned, work was performed, or a test was run unless the corresponding tool/session/result actually confirms it.
+
+### Agent 1 — Primary Feature Developer
+- Implements the main capability assigned for the active stage.
+- Works only within the assigned scope and agreed interfaces.
+- Reports changed files, implementation decisions, known limitations, and verification performed.
+
+### Agent 2 — Independent Feature Developer
+- Implements a separate, independently bounded feature or subsystem.
+- Does not duplicate Agent 1's work or edit overlapping files unless ATLAS explicitly coordinates the integration.
+- Uses agreed contracts/interfaces and reports changed files, decisions, limitations, and verification performed.
+
+### Agent 3 — Test, Review, and Defect-Fix Engineer
+- Independently examines the work of Agents 1 and 2.
+- Runs the relevant available checks and performs functional, regression, integration, and compatibility review appropriate to the task.
+- Records reproducible defects with evidence and severity.
+- Fixes confirmed defects in a controlled, isolated change set, then reruns the affected checks.
+- Must not simply approve work based on the developer's claims; verify the actual diff and results.
+
+### Coordination and quality gates
+- ATLAS assigns work packages and explicit file/scope boundaries before implementation. Agents do not self-expand scope.
+- Agent 1 and Agent 2 should work in separate branches or otherwise isolated change sets when their work can proceed independently. ATLAS coordinates shared contracts and integration.
+- Agent 3 reviews the integrated candidate independently; the original implementer is not the sole reviewer of their own work.
+- No agent may change product requirements, approved architecture, protected behavior, or scope without ATLAS escalating the decision to the project owner where approval is required.
+- A stage is not complete merely because code has been written or committed. ATLAS closes it only after the required independent review and verification evidence are available; unavailable device/API checks must be reported as outstanding.
+- These roles describe responsibilities, not proof that separate agent sessions are available. ATLAS must use only agents/tools that are actually available in the current environment. If one or more agents cannot be launched or accessed, ATLAS must disclose the limitation and must not pretend to have delegated the work.

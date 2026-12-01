@@ -2,22 +2,27 @@
 
 These rules apply to all AI-assisted work in this repository.
 
-## Read before changing anything
+## 1. Canonical project instructions — read first
 
-1. Read `AGENTS.md`, `DECISIONS.md`, and `STATUS.md` before planning or editing.
-2. Treat `DECISIONS.md` as the record of decisions explicitly approved by the project owner.
-3. Treat `STATUS.md` as a dated snapshot, not as proof that an implementation or verification still exists on the current branch. Inspect the repository before relying on it.
+**The current project-owner instruction document is the Dropbox file `/Claud.md`:**
 
-## Approval and scope control
+[Open the canonical Claud.md in Dropbox](https://www.dropbox.com/scl/fi/5ute4iqpxsrj0cz7beq5m)
 
-- A proposed file list, architecture sketch, review, or plan is not permission to implement it.
-- Implement only the exact stage and scope explicitly approved by the project owner.
-- Before creating or modifying files, state the exact paths and responsibilities and obtain approval unless those exact file operations have already been explicitly approved.
-- Approval to create or update documentation does not authorize code, Gradle, dependency, module, workflow, or project-structure changes.
-- Do not silently expand scope, refactor adjacent code, or start a later stage.
-- If an implementation decision is unresolved or conflicts with an approved decision, stop and ask. Do not guess.
+Before planning, reviewing, or implementing any project task:
 
-## Architecture constraints
+1. Retrieve and read the latest `/Claud.md` from the connected Dropbox account. Do not rely on an old local copy or a remembered version.
+2. Read `DECISIONS.md` and `STATUS.md` as supporting repository records.
+3. Inspect the actual source on the target branch before relying on any status statement.
+
+Authority and precedence:
+
+- `Claud.md` is the authoritative source for the project owner's role, product requirements, current stage and task scope, stage sequence, approval boundaries, execution responsibilities, and reporting expectations.
+- This `AGENTS.md` supplies repository-level engineering safeguards and workflow rules. Where it conflicts with `Claud.md` on the topics above, `Claud.md` takes precedence.
+- `DECISIONS.md` records approved technical and architectural decisions. Continue to follow those decisions unless `Claud.md` or a later explicit project-owner decision changes them.
+- `STATUS.md` is a dated snapshot, not an authority for current scope or permission. Its stage and approval statements may be stale; verify against `Claud.md` and the current branch.
+- If the Dropbox canonical document cannot be accessed, report that limitation and do not fall back to conflicting older approval instructions in repository documents.
+
+## 2. Architecture constraints
 
 - Keep feature modules independent of one another. A feature must not depend directly on another feature.
 - Engines must not call network APIs, Room/database implementations, or UI code directly.
@@ -27,7 +32,7 @@ These rules apply to all AI-assisted work in this repository.
 - Keep raw market data, derived data, and analytical outputs as distinct data categories.
 - Separate receiving market data, persisting raw data, and sampling analytical engines; they are not one operation.
 
-## Market monitoring and compatibility safeguards
+## 3. Market monitoring and compatibility safeguards
 
 - The shared market-data receiver is the single source of the common market snapshot. Do not add duplicate BestLimits or ClosingPrice requests in Flow or Smart.
 - Preserve the existing queue model and its `BestLimit1` contract. Extend the data model separately for five-level depth; do not break or repurpose the queue's L1 fields.
@@ -36,22 +41,18 @@ These rules apply to all AI-assisted work in this repository.
 - `monitoringEnabled` controls the shared receiver and all three consumers (Queue, Flow, Smart). When disabled, receiving and all three consumers stop. When enabled, Flow and Smart processing must not depend on which tab is visible or on display switches.
 - Flow and Smart use independent refresh intervals. Do not add an automatic checkbox.
 - ClientType is an additional Smart input only when Smart is due; its failure must not invalidate the shared market snapshot or Queue processing.
-- Do not modify the existing queue, alert, market-cycle, calendar, watchlist, or SSL behavior outside an explicitly approved scope.
+- Do not modify the existing queue, alert, market-cycle, calendar, watchlist, or SSL behavior outside the currently approved task scope.
 
-## Stage 2 boundaries
+## 4. Stage and scope control
 
-Stage 2 is limited to the short-term Flow and Smart engines, their independent scheduling/settings, and persistence of their short-term minute-bucket outputs.
-
-- Preserve the short-term behavior of version 2.9.
-- Do not implement middle-term engines or functions such as `pushMidSample`, `scoreFlowMid`, or `scoreSmartMid`.
-- Do not build minute-block, archive, final-table, switch, or time-block UI in Stage 2.
-- Persist the short-term bucket outputs now so a later archive/UI stage can read them without recalculating the engines.
-- Keep Flow and Smart minute-bucket storage separate. Each engine owns and updates only its own table.
+- Follow the current stage sequence and exact task scope in the latest `Claud.md`. Do not infer the active stage from an old `STATUS.md` entry.
+- The detailed Stage 2 technical boundaries in `DECISIONS.md` remain applicable if and when Stage 2 is the active approved task.
+- Unless a later explicit project-owner approval changes them, Stage 2 excludes middle-term engines and functions such as `pushMidSample`, `scoreFlowMid`, and `scoreSmartMid`; minute-block/archive/final-table/switch/time-block UI; and automated tests or test dependencies.
+- Persist short-term Flow and Smart bucket outputs according to their approved ownership and retention rules. Each engine owns and updates only its own table.
 - Do not delete bucket history merely because a symbol is removed from the watchlist or a tab/display switch changes.
 - Retain the latest 20 trading dates that contain data, not merely the latest 20 calendar days.
-- Do not add automated tests or test dependencies unless explicitly requested.
 
-## Protected files and behaviors
+## 5. Protected files and behaviors
 
 Do not modify the following without separate explicit approval:
 
@@ -63,12 +64,16 @@ Do not modify the following without separate explicit approval:
 - Existing watchlist logic
 - SSL configuration
 
-The market-hours gate was temporarily removed for diagnosis in `DataSyncService.kt` and `MonitorDataStore.kt`. This is a temporary diagnostic state, not the final product rule. Do not change it during Stage 2 implementation; restore the approved market-hours behavior before Stage 2 is considered final.
+The market-hours gate was temporarily removed for diagnosis in `DataSyncService.kt` and `MonitorDataStore.kt`. This is a temporary diagnostic state, not the final product rule. The approved final market window is 08:44 inclusive to before 12:32 Tehran time, Saturday through Wednesday, excluding official holidays. Restore the approved market-hours behavior before the relevant monitoring stage is considered final. Do not alter the diagnostic state outside the approved task scope.
 
-## Verification and reporting
+## 6. Implementation and verification
 
+- Follow the execution and approval rules in `Claud.md`. Routine implementation choices within the approved scope do not require repeated per-file approval.
+- Inspect the current branch, working state, and relevant files before editing. Change only what is needed for the approved task.
+- Review the actual Diff after editing and run the relevant available checks.
 - Distinguish source inspection, implementation, compilation/build, CI, and real-device testing. They are different levels of evidence.
 - Never claim a task, test, build, migration, or device check succeeded unless the corresponding result was observed.
 - Report the exact branch and commit used for verification.
 - If a check was not run or its result is unavailable, say so plainly.
-- Do not describe a proposed or planned file as implemented.
+- Do not add automated tests or test dependencies unless the project owner explicitly approves them.
+- Commit, push, create PRs, and merge only in accordance with the explicit permissions and repository rules described in `Claud.md`. Do not infer permission for one Git operation from permission for another.

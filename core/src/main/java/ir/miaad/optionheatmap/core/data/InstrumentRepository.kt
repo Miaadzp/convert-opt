@@ -33,7 +33,9 @@ class InstrumentRepository(private val api: TsetmcApi = TsetmcApi()) {
         var generalError: Exception? = null
         var optionError: Exception? = null
         val generalHits = try {
-            api.searchInstruments(query.trim().replace('ي', 'ی').replace('ك', 'ک')).filterNot(::isOptionContractHit)
+            observeEndpoint("GetInstrumentSearch") {
+                api.searchInstruments(query.trim().replace('ي', 'ی').replace('ك', 'ک'))
+            }.filterNot(::isOptionContractHit)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -76,7 +78,7 @@ class InstrumentRepository(private val api: TsetmcApi = TsetmcApi()) {
         return optionCacheMutex.withLock {
             val lockedNow = System.currentTimeMillis()
             cachedOptionContracts?.takeIf { lockedNow - optionCacheTimeMs < OPTION_CACHE_TTL_MS }?.let { return@withLock it }
-            api.getAllOptionContracts().also {
+            observeEndpoint("GetInstrumentOptionMarketWatch") { api.getAllOptionContracts() }.also {
                 cachedOptionContracts = it
                 optionCacheTimeMs = System.currentTimeMillis()
                 DiagnosticLog.i(TAG, "OPTION_SEARCH_CACHE rows=${it.size}")
@@ -122,7 +124,7 @@ class InstrumentRepository(private val api: TsetmcApi = TsetmcApi()) {
         }
         val wanted = normalize(symbol)
         DiagnosticLog.i(TAG, "RESOLVE_START symbol=$symbol normalized=$wanted")
-        val hits = api.searchInstruments(symbol)
+        val hits = observeEndpoint("GetInstrumentSearch") { api.searchInstruments(symbol) }
         val matches = hits.filter { normalize(it.symbol) == wanted }.distinctBy { it.insCode }
         DiagnosticLog.i(TAG, "RESOLVE_RESULT symbol=$symbol totalHits=${hits.size} exactMatches=${matches.size} candidates=${matches.map { "${it.symbol}:${it.insCode}" }}")
         if (matches.isEmpty()) throw IOException("نماد دقیق «$symbol» در TSETMC پیدا نشد")
@@ -133,11 +135,31 @@ class InstrumentRepository(private val api: TsetmcApi = TsetmcApi()) {
         }
     }
 
-    suspend fun fetchDayLimits(insCode: String): DayLimits = api.getDayLimits(insCode)
-    suspend fun fetchPriceInfo(insCode: String): PriceInfo = api.getPriceInfo(insCode)
-    suspend fun fetchBestLimit1(insCode: String): BestLimit1 = api.getBestLimit1(insCode)
-    suspend fun fetchBestLimits(insCode: String): BestLimitsResult = api.getBestLimits(insCode)
-    suspend fun fetchClientType(insCode: String): ClientTypeInfo = api.getClientType(insCode)
+    suspend fun fetchDayLimits(insCode: String): DayLimits =
+        observeEndpoint("GetInstrumentInfo") { api.getDayLimits(insCode) }
+
+    suspend fun fetchPriceInfo(insCode: String): PriceInfo =
+        observeEndpoint("ClosingPriceInfo") { api.getPriceInfo(insCode) }
+
+    suspend fun fetchBestLimit1(insCode: String): BestLimit1 =
+        observeEndpoint("BestLimits") { api.getBestLimit1(insCode) }
+
+    suspend fun fetchBestLimits(insCode: String): BestLimitsResult =
+        observeEndpoint("BestLimits") { api.getBestLimits(insCode) }
+
+    suspend fun fetchClientType(insCode: String): ClientTypeInfo =
+        observeEndpoint("ClientType") { api.getClientType(insCode) }
+
+    private suspend fun <T> observeEndpoint(endpoint: String, request: suspend () -> T): T = try {
+        request()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        val trace = generateSequence(error as Throwable?) { it.cause }
+            .joinToString(" <- ") { it.javaClass.simpleName }
+        DiagnosticLog.w(TAG, "MODEL_RESULT_ERROR endpoint=$endpoint exceptionChain=$trace")
+        throw error
+    }
 
     fun requestTrace(path: String) =
         api.requestTrace("https://cdn.tsetmc.com/api/$path")

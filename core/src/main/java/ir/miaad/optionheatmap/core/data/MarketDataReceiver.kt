@@ -69,7 +69,7 @@ class MarketDataReceiver(private val repository: InstrumentRepository = Instrume
 
     private data class Captured<T>(val data: T?, val status: ApiAttemptStatus)
 
-    private suspend fun <T> call(path: String, block: suspend () -> T): Captured<T> {
+    private suspend fun <T : Any> call(path: String, block: suspend () -> T): Captured<T> {
         val url = "https://cdn.tsetmc.com/api/$path"
         val started = System.currentTimeMillis()
         var value: T? = null

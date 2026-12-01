@@ -89,3 +89,38 @@
 
 - آخرین کد Scheduler تأییدشده: `48cf8ec6c17acfe86d93603ad2b8e2550ab379d0`.
 - این به‌روزرسانی STATUS صرفاً مستندسازی نتیجه CI است و کد اجرایی را تغییر نمی‌دهد.
+
+
+## بررسی ایراد دریافت داده واچ‌لیست — 2026-12-01
+
+### شواهد گزارش Dropbox
+- فایل بررسی‌شده: `/optionheatmap-diagnostic.txt`.
+- جست‌وجوی `GetInstrumentSearch` و دریافت `GetInstrumentOptionMarketWatch/0` هر دو HTTP 200 و `JSON_PARSE_OK` داشته‌اند.
+- کش قراردادهای اختیار با `OPTION_SEARCH_CACHE rows=1960` ثبت شده و وبملت resolve شده و snapshot اولیه واچ‌لیست را ساخته است.
+- snapshot اولیه وبملت در 22:37:01 به وقت تهران با `priceNull=true`, `bestNull=true` و وضعیت‌های WAITING ثبت شده است.
+- درخواست‌های `BestLimits` و `ClosingPriceInfo` در مسیر موتورهای کوتاه و سپس `ClientType` نیز HTTP 200 و `JSON_PARSE_OK` داشته‌اند.
+- در گزارش، هیچ درخواست `GetInstrumentInfo` و هیچ `SNAPSHOT_PUBLISHED` پس از پاسخ‌های موتورهای کوتاه دیده نمی‌شود.
+
+### علت قطعی
+- درخواست‌های Scheduler موتورهای کوتاه مستقیماً به `FlowEngine` و `SmartMoneyEngine` می‌روند؛ خروجی آن‌ها در `MonitorDataStore.snapshots` نوشته نمی‌شود.
+- مسیر تب رصد صف از `MonitorDataStore.refreshAll()` عبور می‌کند؛ پیش از این اصلاح، `DataSyncService` این تابع را فقط در `isMarketWindowOpen()` فراخوانی می‌کرد.
+- timestamp گزارش 22:36 تا 22:37 به وقت تهران است؛ در این زمان شرط پنجره بازار false بوده و مسیر اختصاصی snapshot رصد صف اصلاً اجرا نشده است. بنابراین نبود درخواست `GetInstrumentInfo` و باقی‌ماندن snapshot اولیه WAITING با کد اجرا منطبق است.
+- در مسیر رصد صف، شرط `attempt.complete` نیز قبلاً اعمال داده را به موفقیت هر سه endpoint وابسته می‌کرد؛ شکست یک endpoint باعث دورریختن داده معتبر دو endpoint دیگر می‌شد.
+
+### اصلاحات
+- `DataSyncService` اکنون `MonitorDataStore.refreshAll()` را در زمان فعال‌بودن رصد، خارج از ساعت معامله نیز فراخوانی می‌کند.
+- `MonitorDataStore` هر داده‌ای را که endpoint آن با موفقیت parse شده مستقل در state اعمال می‌کند؛ خطا یا پاسخ خالی endpoint دیگر، داده معتبر را حذف نمی‌کند.
+- در چرخه ناقص، تحلیل صف اجرا نمی‌شود و نتیجه صف قدیمی پاک می‌شود تا با قیمت/سفارش تازه مخلوط نشود.
+- خارج از پنجره بازار، قیمت/سفارش/حدود قابل دریافت برای نمایش به‌روزرسانی می‌شوند؛ تحلیل QueueLogic و انتشار هشدار همچنان انجام نمی‌شود.
+- منطق FlowEngine، SmartMoneyEngine، QueueLogic، Scheduler، تنظیمات و بازه‌های refresh تغییر نکرده‌اند.
+
+### لاگ امن و تست‌ها
+- `TsetmcApi` خلاصه parse هر endpoint را بدون payload یا مقادیر معاملاتی ثبت می‌کند: تعداد ردیف/قرارداد استخراج‌شده، فیلدهای ضروری و شمار کلیدهای شناخته‌شده.
+- `InstrumentRepository` خطای مرحله مدل‌سازی/parse را با نام endpoint و نوع exception ثبت می‌کند؛ بدنه کامل پاسخ لاگ نمی‌شود.
+- `MarketSnapshotPartialDataTest`: حفظ داده معتبر یک endpoint هنگام خطا/پاسخ خالی/خطای parse endpoint دیگر.
+- `TsetmcApiParserTest`: fixtureهای ساختاریافته و پاک‌سازی‌شده برای `GetInstrumentInfo`, `ClosingPriceInfo`, `BestLimits` و تست پاسخ خالی و فیلد ضروری نامعتبر.
+- گزارش Dropbox شامل payload خام نیست و در مخزن نیز fixture خام API موجود نبود؛ بنابراین fixtureهای parser، بازسازی حداقلی از ساختار فیلدهای مورد انتظارند و نباید به‌عنوان payload واقعی وبملت معرفی شوند.
+
+### اعتبارسنجی
+- CI برای commit کد `45e7111f048530cd8033b6366b7824ecaf45b02b` در حال اجرا هنگام ثبت این یادداشت بود: run [46724438364](https://github.com/Miaadzp/convert-opt/actions/runs/46724438364).
+- نتیجه `testDebugUnitTest` و `assembleDebug` در این مرحله هنوز تأیید نشده است؛ تا دریافت نتیجه موفق، این اصلاح را از نظر build نهایی تأییدشده اعلام نکن.

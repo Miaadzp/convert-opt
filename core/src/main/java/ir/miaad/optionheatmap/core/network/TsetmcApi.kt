@@ -142,8 +142,10 @@ class TsetmcApi {
         return "%04d/%02d/%02d".format(year, month, day)
     }
 
-    suspend fun getDayLimits(insCode: String): DayLimits {
-        val root = getJson("Instrument/GetInstrumentInfo/$insCode")
+    suspend fun getDayLimits(insCode: String): DayLimits =
+        parseDayLimits(getJson("Instrument/GetInstrumentInfo/$insCode"))
+
+    internal fun parseDayLimits(root: JSONObject): DayLimits {
         val info = root.optJSONObject("instrumentInfo")
             ?: throw IOException("پاسخ فاقد instrumentInfo است")
         val threshold = info.optJSONObject("staticThreshold")
@@ -155,8 +157,10 @@ class TsetmcApi {
         return DayLimits(max, min)
     }
 
-    suspend fun getPriceInfo(insCode: String): PriceInfo {
-        val root = getJson("ClosingPrice/GetClosingPriceInfo/$insCode")
+    suspend fun getPriceInfo(insCode: String): PriceInfo =
+        parsePriceInfo(getJson("ClosingPrice/GetClosingPriceInfo/$insCode"))
+
+    internal fun parsePriceInfo(root: JSONObject): PriceInfo {
         val info = root.optJSONObject("closingPriceInfo")
             ?: throw IOException("پاسخ فاقد closingPriceInfo است")
         val state = info.optJSONObject("instrumentState")
@@ -173,8 +177,10 @@ class TsetmcApi {
         return price
     }
 
-    suspend fun getClientType(insCode: String): ClientTypeInfo {
-        val root = getJson("ClientType/GetClientType/$insCode/1/0")
+    suspend fun getClientType(insCode: String): ClientTypeInfo =
+        parseClientType(getJson("ClientType/GetClientType/$insCode/1/0"))
+
+    internal fun parseClientType(root: JSONObject): ClientTypeInfo {
         val info = root.optJSONObject("clientType") ?: root
         fun value(vararg keys: String): Double {
             for (key in keys) {
@@ -197,8 +203,12 @@ class TsetmcApi {
         return result
     }
 
-    suspend fun getBestLimits(insCode: String): BestLimitsResult {
-        val rows = getBestLimitsRows(insCode)
+    suspend fun getBestLimits(insCode: String): BestLimitsResult =
+        parseBestLimits(getJson("BestLimits/$insCode"))
+
+    internal fun parseBestLimits(root: JSONObject): BestLimitsResult {
+        val rows = root.optJSONArray("bestLimits")
+            ?: throw IOException("پاسخ فاقد bestLimits است")
         val best1 = parseBestLimit1(rows)
         val best5 = parseBestLimits5(rows)
         DiagnosticLog.i(TAG, "MODEL_PARSE_OK endpoint=BestLimits rows=${rows.length()} level1Fields=4/4 levels5Present=${best5 != null}")

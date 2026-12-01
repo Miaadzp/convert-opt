@@ -87,13 +87,15 @@ class DataSyncService : Service() {
                         stopSelf()
                         return@launch
                     }
-                    if (WorkCalendarRepository.isMarketWindowOpen()) {
-                        MonitorDataStore.refreshAll()
-                        counter++
-                        updateNotification("رصد فعال • دور $counter")
-                    } else {
-                        updateNotification("سرویس فعال • خارج از ساعت مجاز بازار")
-                    }
+                    // Keep endpoint snapshots current outside the exchange session too.
+                    // MonitorDataStore suppresses queue analysis and alerts while the market is closed.
+                    MonitorDataStore.refreshAll()
+                    counter++
+                    val marketOpen = WorkCalendarRepository.isMarketWindowOpen()
+                    updateNotification(
+                        if (marketOpen) "رصد فعال • دور $counter"
+                        else "دریافت داده • خارج از ساعت معامله • دور $counter"
+                    )
                 } catch (error: Exception) {
                     updateNotification("خطای موقت دریافت داده؛ تلاش مجدد...")
                 }

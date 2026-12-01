@@ -23,7 +23,7 @@
 
 - `MarketDataRequestCoordinator.kt`: single-flight هم‌زمان، کلید endpoint + insCode و پاک‌سازی امن حتی هنگام لغو coroutine.
 - `MarketDataReceiver.kt`: عبور درخواست‌های رصد صف از هماهنگ‌کننده؛ منطق تشخیص صف دست‌نخورده است.
-- `ClientTypeApi.kt`: دریافت تازه ClientType برای موتور پول هوشمند.
+- `TsetmcApi.getClientType` و `InstrumentRepository.fetchClientType`: دریافت ClientType از همان HTTP client و تنظیمات TLS موجود؛ فقط موتور پول هوشمند آن را مصرف می‌کند.
 - `FlowEngine.kt` و `SmartMoneyEngine.kt`: محاسبات کوتاه مستقل؛ بدون hookهای موتور میانی.
 - `ShortEngineHistoryStore.kt`: حفظ side-effect ثبت امتیاز/قیمت در bucket دقیقه‌ای برای مراحل بعد؛ بدون UI بلوک یا آرشیو.
 - `ShortEngineRegistry.kt`: دسترسی به نتایج جاری دو موتور.
@@ -45,7 +45,7 @@
 
 ## اجرای واقعی CI
 
-- Workflow: [Build APK — run 46707306673](https://github.com/Miaadzp/convert-opt/actions/runs/46707306673)
+- آخرین CI سبز پیش از refactor: [Build APK — run 46707306673](https://github.com/Miaadzp/convert-opt/actions/runs/46707306673). اجرای مجدد برای refactor فعلی در انتظار است.
 - دستور تست: `./gradlew testDebugUnitTest --stacktrace` — موفق.
 - دستور Build: `./gradlew assembleDebug --stacktrace` — موفق.
 - آپلود artifact مربوط به APK در همان workflow نیز موفق بود.

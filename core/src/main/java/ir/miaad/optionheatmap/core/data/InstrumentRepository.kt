@@ -1,6 +1,7 @@
 package ir.miaad.optionheatmap.core.data
 
 import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
+import ir.miaad.optionheatmap.core.monitor.ClientTypeInfo
 import ir.miaad.optionheatmap.core.monitor.BestLimit1
 import ir.miaad.optionheatmap.core.monitor.DayLimits
 import ir.miaad.optionheatmap.core.monitor.PriceInfo
@@ -136,6 +137,7 @@ class InstrumentRepository(private val api: TsetmcApi = TsetmcApi()) {
     suspend fun fetchPriceInfo(insCode: String): PriceInfo = api.getPriceInfo(insCode)
     suspend fun fetchBestLimit1(insCode: String): BestLimit1 = api.getBestLimit1(insCode)
     suspend fun fetchBestLimits(insCode: String): BestLimitsResult = api.getBestLimits(insCode)
+    suspend fun fetchClientType(insCode: String): ClientTypeInfo = api.getClientType(insCode)
 
     fun requestTrace(path: String) =
         api.requestTrace("https://cdn.tsetmc.com/api/$path")

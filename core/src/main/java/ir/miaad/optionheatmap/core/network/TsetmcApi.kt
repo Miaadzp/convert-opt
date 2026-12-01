@@ -2,6 +2,7 @@ package ir.miaad.optionheatmap.core.network
 
 import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
 import ir.miaad.optionheatmap.core.BuildConfig
+import ir.miaad.optionheatmap.core.monitor.ClientTypeInfo
 import ir.miaad.optionheatmap.core.monitor.BestLimit1
 import ir.miaad.optionheatmap.core.monitor.BestLimits5
 import ir.miaad.optionheatmap.core.monitor.OrderBookLevel
@@ -168,6 +169,27 @@ class TsetmcApi {
             yesterday = requiredDouble(info, "priceYesterday"),
             totalVolume = requiredDouble(info, "qTotTran5J"),
             cEtaval = state?.optString("cEtaval", null)
+        )
+    }
+
+    suspend fun getClientType(insCode: String): ClientTypeInfo {
+        val root = getJson("ClientType/GetClientType/$insCode/1/0")
+        val info = root.optJSONObject("clientType") ?: root
+        fun value(vararg keys: String): Double {
+            for (key in keys) {
+                if (!info.has(key) || info.isNull(key)) continue
+                val parsed = info.optDouble(key, Double.NaN)
+                if (parsed.isFinite()) return parsed
+            }
+            return 0.0
+        }
+        return ClientTypeInfo(
+            buyI = value("buy_I_Volume", "Buy_I_Volume"),
+            sellI = value("sell_I_Volume", "Sell_I_Volume"),
+            buyN = value("buy_N_Volume", "Buy_N_Volume"),
+            sellN = value("sell_N_Volume", "Sell_N_Volume"),
+            buyICount = value("buy_CountI", "Buy_CountI"),
+            sellICount = value("sell_CountI", "Sell_CountI")
         )
     }
 

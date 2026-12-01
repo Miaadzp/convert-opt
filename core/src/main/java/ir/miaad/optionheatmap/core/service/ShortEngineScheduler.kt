@@ -8,7 +8,6 @@ import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
 import ir.miaad.optionheatmap.core.monitor.FlowEngine
 import ir.miaad.optionheatmap.core.monitor.ShortEngineRegistry
 import ir.miaad.optionheatmap.core.monitor.SmartMoneyEngine
-import ir.miaad.optionheatmap.core.network.ClientTypeApi
 import ir.miaad.optionheatmap.core.settings.AppSettings
 import ir.miaad.optionheatmap.core.settings.SettingsRepository
 import kotlinx.coroutines.CancellationException
@@ -25,7 +24,6 @@ import kotlinx.coroutines.launch
 /** Owns two independent, non-overlapping short-engine loops inside the existing service lifecycle. */
 class ShortEngineScheduler(
     private val repository: InstrumentRepository = InstrumentRepository(),
-    private val clientTypeApi: ClientTypeApi = ClientTypeApi(),
     val flowEngine: FlowEngine = ShortEngineRegistry.flow,
     val smartMoneyEngine: SmartMoneyEngine = ShortEngineRegistry.smartMoney,
     private val settingsFlowProvider: () -> Flow<AppSettings> = { SettingsRepository.settings },
@@ -110,7 +108,7 @@ class ShortEngineScheduler(
             repository.fetchPriceInfo(item.insCode)
         }
         val client = MarketDataRequestCoordinator.execute("ClientType/GetClientType/${item.insCode}/1/0") {
-            clientTypeApi.getClientType(item.insCode)
+            repository.fetchClientType(item.insCode)
         }
         smartMoneyEngine.process(item.symbol, item.insCode, best, price, client, System.currentTimeMillis())
     }

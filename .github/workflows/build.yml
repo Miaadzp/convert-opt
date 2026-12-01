@@ -2,7 +2,7 @@ name: Build APK
 
 on:
   push:
-    branches: [ main, lewis ]
+    branches: [ main, lewis, step0-room-ksp-spike ]
   workflow_dispatch:
 
 jobs:
@@ -23,11 +23,27 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
+      - name: Report JDK and Gradle versions
+        run: ./gradlew --version
+
+      - name: Gradle configuration / Sync equivalent
+        run: ./gradlew help --stacktrace
+
+      - name: Generate Room sources with KSP
+        run: ./gradlew :app:kspDebugKotlin --stacktrace
+
       - name: Build Debug APK
-        run: ./gradlew assembleDebug --stacktrace
+        run: ./gradlew :app:assembleDebug --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: app-debug
           path: app/build/outputs/apk/debug/*.apk
+
+      - name: Upload Room KSP generated sources
+        uses: actions/upload-artifact@v4
+        with:
+          name: room-ksp-generated-sources
+          path: app/build/generated/ksp/debug/kotlin/**
+          if-no-files-found: error

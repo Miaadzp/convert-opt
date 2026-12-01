@@ -37,6 +37,21 @@ data class MarketSnapshotAttempt(
     val complete: Boolean get() = info.success && price.success && best.success
 }
 
+/** Only data backed by a successful endpoint parse is eligible for state application. */
+data class SuccessfulMarketData(
+    val limits: DayLimits? = null,
+    val price: PriceInfo? = null,
+    val best: BestLimit1? = null,
+    val bestLimits5: BestLimits5? = null
+)
+
+fun MarketSnapshotAttempt.successfulData(): SuccessfulMarketData = SuccessfulMarketData(
+    limits = limitsData.takeIf { info.success },
+    price = priceData.takeIf { price.success },
+    best = bestData.takeIf { best.success },
+    bestLimits5 = bestLimits5Data.takeIf { best.success }
+)
+
 class MarketDataReceiver(private val repository: InstrumentRepository = InstrumentRepository()) {
     suspend fun receive(
         cycleId: String,

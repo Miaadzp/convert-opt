@@ -16,7 +16,7 @@
 | تجمیع دقیقه‌ای خروجی کوتاه | پیاده‌سازی و آزمون واحد موفق | `ShortEngineHistoryStore` side-effect ثبت امتیاز و قیمت مرجع را برای مراحل بعدی نگه می‌دارد؛ UI بلوک یا آرشیو ساخته نشده است. |
 | زمان‌بندی و چرخه سرویس | پیاده‌سازی و آزمون واحد موفق | دو حلقه مستقل، عدم هم‌پوشانی، ایزوله‌بودن خطای یک موتور و توقف/شروع با `monitoringEnabled` آزمون شده‌اند. |
 | تنظیمات کوتاه | پیاده‌سازی و آزمون واحد موفق | پیش‌فرض‌ها، محدوده‌ها، رد مقدار نامعتبر و ذخیره/بازیابی DataStore آزمون شده‌اند. |
-| Build و تست خودکار | موفق | GitHub Actions برای commit کد `0e9ff99093a345fa2c4fa6308e6901d225724268` هر دو دستور تست و Build را با موفقیت اجرا کرده است. |
+| Build و تست خودکار | موفق | GitHub Actions run `46708629879` روی commit `6f9b596c064775267cb160080362d4fd26bd4a6a` هر دو دستور تست و Build و آپلود APK را با موفقیت اجرا کرده است. |
 | مرحله 2 | پیاده‌سازی و CI موفق؛ اعتبارسنجی نهایی ناقص | آزمون دستگاه/سرویس واقعی، تطبیق golden کامل و آزمون یکپارچه اشتراک InstrumentInfo باقی مانده‌اند؛ بنابراین مرحله هنوز کامل اعلام نمی‌شود. |
 
 ## تغییرات کد مرحله 2
@@ -45,10 +45,10 @@
 
 ## اجرای واقعی CI
 
-- آخرین CI سبز پیش از refactor: [Build APK — run 46707306673](https://github.com/Miaadzp/convert-opt/actions/runs/46707306673). اجرای مجدد برای refactor فعلی در انتظار است.
-- دستور تست: `./gradlew testDebugUnitTest --stacktrace` — موفق.
-- دستور Build: `./gradlew assembleDebug --stacktrace` — موفق.
-- آپلود artifact مربوط به APK در همان workflow نیز موفق بود.
+- آخرین CI برای کد فعلی: [Build APK — run 46708629879](https://github.com/Miaadzp/convert-opt/actions/runs/46708629879) روی commit `6f9b596c064775267cb160080362d4fd26bd4a6a` — موفق.
+- دستور تست: `./gradlew testDebugUnitTest --stacktrace` — در همین اجرای CI موفق.
+- دستور Build: `./gradlew assembleDebug --stacktrace` — در همین اجرای CI موفق.
+- آپلود artifact مربوط به APK در همین اجرای workflow نیز موفق بود.
 
 ## موارد باقی‌مانده پیش از اعلام تکمیل مرحله 2
 

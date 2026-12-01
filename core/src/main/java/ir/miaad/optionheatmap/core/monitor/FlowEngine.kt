@@ -90,6 +90,7 @@ class FlowEngine {
             )
         )
         mutableResults.value = mutableResults.value + (insCode to result)
+        ShortEngineHistoryStore.recordFlowScore(symbol, score, info.lastTrade, timestampMs)
         return result
     }
 

@@ -78,6 +78,7 @@ class SmartMoneyEngine {
             )
         )
         mutableResults.value = mutableResults.value + (insCode to result)
+        ShortEngineHistoryStore.recordSmartScore(symbol, score, info.lastTrade, timestampMs)
         return result
     }
 }

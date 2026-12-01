@@ -84,9 +84,13 @@ class DataSyncService : Service() {
                         stopSelf()
                         return@launch
                     }
-                    MonitorDataStore.refreshAll()
-                    counter++
-                    updateNotification("رصد فعال • دور $counter")
+                    if (WorkCalendarRepository.isMarketWindowOpen()) {
+                        MonitorDataStore.refreshAll()
+                        counter++
+                        updateNotification("رصد فعال • دور $counter")
+                    } else {
+                        updateNotification("سرویس فعال • خارج از ساعت مجاز بازار")
+                    }
                 } catch (error: Exception) {
                     updateNotification("خطای موقت دریافت داده؛ تلاش مجدد...")
                 }

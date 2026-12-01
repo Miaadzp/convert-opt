@@ -9,6 +9,30 @@ data class BestLimit1(
     val askQty: Double
 )
 
+data class OrderBookLevel(
+    val number: Int,
+    val bidPrice: Double,
+    val bidQty: Double,
+    val bidOrderCount: Double,
+    val askPrice: Double,
+    val askQty: Double,
+    val askOrderCount: Double
+)
+
+data class BestLimits5(val levels: List<OrderBookLevel?>) {
+    init {
+        require(levels.size == 5) { "BestLimits5 must contain exactly five level slots" }
+    }
+
+    val depthBid: Double
+        get() = levels.sumOf { it?.bidQty ?: 0.0 }
+
+    val depthAsk: Double
+        get() = levels.sumOf { it?.askQty ?: 0.0 }
+
+    fun level(number: Int): OrderBookLevel? = levels.getOrNull(number - 1)
+}
+
 data class DayLimits(val maxPrice: Double, val minPrice: Double)
 
 data class PriceInfo(

@@ -4,6 +4,7 @@ import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
 import ir.miaad.optionheatmap.core.monitor.BestLimit1
 import ir.miaad.optionheatmap.core.monitor.DayLimits
 import ir.miaad.optionheatmap.core.monitor.PriceInfo
+import ir.miaad.optionheatmap.core.network.BestLimitsResult
 import ir.miaad.optionheatmap.core.network.InstrumentSearchHit
 import ir.miaad.optionheatmap.core.network.TsetmcApi
 import java.io.IOException
@@ -134,6 +135,7 @@ class InstrumentRepository(private val api: TsetmcApi = TsetmcApi()) {
     suspend fun fetchDayLimits(insCode: String): DayLimits = api.getDayLimits(insCode)
     suspend fun fetchPriceInfo(insCode: String): PriceInfo = api.getPriceInfo(insCode)
     suspend fun fetchBestLimit1(insCode: String): BestLimit1 = api.getBestLimit1(insCode)
+    suspend fun fetchBestLimits(insCode: String): BestLimitsResult = api.getBestLimits(insCode)
 
     fun requestTrace(path: String) =
         api.requestTrace("https://cdn.tsetmc.com/api/$path")

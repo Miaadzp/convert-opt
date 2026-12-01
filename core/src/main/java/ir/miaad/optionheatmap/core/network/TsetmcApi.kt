@@ -3,10 +3,13 @@ package ir.miaad.optionheatmap.core.network
 import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
 import ir.miaad.optionheatmap.core.BuildConfig
 import ir.miaad.optionheatmap.core.monitor.BestLimit1
+import ir.miaad.optionheatmap.core.monitor.BestLimits5
+import ir.miaad.optionheatmap.core.monitor.OrderBookLevel
 import ir.miaad.optionheatmap.core.monitor.DayLimits
 import ir.miaad.optionheatmap.core.monitor.PriceInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import javax.net.ssl.HttpsURLConnection
@@ -25,6 +28,11 @@ data class InstrumentSearchHit(
     val fullName: String,
     val baseSymbol: String? = null,
     val expiry: String? = null
+)
+
+data class BestLimitsResult(
+    val bestLimit1: BestLimit1,
+    val bestLimits5: BestLimits5?
 )
 
 data class TsetmcRequestTrace(
@@ -152,22 +160,42 @@ class TsetmcApi {
         val info = root.optJSONObject("closingPriceInfo")
             ?: throw IOException("پاسخ فاقد closingPriceInfo است")
         val state = info.optJSONObject("instrumentState")
+        val lastTrade = positiveDoubleOrNull(info, "pDrCotVal")
+            ?: positiveDoubleOrNull(info, "pClosing")
+            ?: throw IOException("فیلدهای pDrCotVal و pClosing قیمت معتبر ندارند")
         return PriceInfo(
-            lastTrade = requiredDouble(info, "pDrCotVal"),
+            lastTrade = lastTrade,
             yesterday = requiredDouble(info, "priceYesterday"),
             totalVolume = requiredDouble(info, "qTotTran5J"),
             cEtaval = state?.optString("cEtaval", null)
         )
     }
 
-    suspend fun getBestLimit1(insCode: String): BestLimit1 {
+    suspend fun getBestLimits(insCode: String): BestLimitsResult {
+        val rows = getBestLimitsRows(insCode)
+        return BestLimitsResult(
+            bestLimit1 = parseBestLimit1(rows),
+            bestLimits5 = parseBestLimits5(rows)
+        )
+    }
+
+    suspend fun getBestLimit1(insCode: String): BestLimit1 =
+        parseBestLimit1(getBestLimitsRows(insCode))
+
+    private suspend fun getBestLimitsRows(insCode: String): JSONArray {
         val root = getJson("BestLimits/$insCode")
-        val rows = root.optJSONArray("bestLimits")
+        return root.optJSONArray("bestLimits")
             ?: throw IOException("پاسخ فاقد bestLimits است")
+    }
+
+    private fun parseBestLimit1(rows: JSONArray): BestLimit1 {
         var first: JSONObject? = null
         for (i in 0 until rows.length()) {
             val row = rows.optJSONObject(i) ?: continue
-            if (row.optInt("number", -1) == 1) { first = row; break }
+            if (row.optInt("number", -1) == 1) {
+                first = row
+                break
+            }
         }
         val row = first ?: throw IOException("سطر شماره 1 سفارش‌ها پیدا نشد")
         return BestLimit1(
@@ -176,6 +204,38 @@ class TsetmcApi {
             askPrice = requiredDouble(row, "pMeOf"),
             askQty = requiredDouble(row, "qTitMeOf")
         )
+    }
+
+    /**
+     * Mirrors option-chain-smart-v2.9: prefer the explicit level number, then
+     * fall back to the row at the same array position when that level is absent.
+     * Missing or invalid side fields are represented as zero, as in the reference.
+     */
+    private fun parseBestLimits5(rows: JSONArray): BestLimits5? {
+        if (rows.length() == 0) return null
+        val levels = (1..5).map { number ->
+            var numberedRow: JSONObject? = null
+            for (i in 0 until rows.length()) {
+                val candidate = rows.optJSONObject(i) ?: continue
+                if (candidate.optInt("number", -1) == number) {
+                    numberedRow = candidate
+                    break
+                }
+            }
+            val row = numberedRow ?: rows.optJSONObject(number - 1)
+            row?.let {
+                OrderBookLevel(
+                    number = number,
+                    bidPrice = optionalDouble(it, "pMeDem"),
+                    bidQty = optionalDouble(it, "qTitMeDem"),
+                    bidOrderCount = optionalDouble(it, "zOrdMeDem"),
+                    askPrice = optionalDouble(it, "pMeOf"),
+                    askQty = optionalDouble(it, "qTitMeOf"),
+                    askOrderCount = optionalDouble(it, "zOrdMeOf")
+                )
+            }
+        }
+        return BestLimits5(levels)
     }
 
     private suspend fun getJson(path: String): JSONObject = withContext(Dispatchers.IO) {
@@ -269,6 +329,18 @@ class TsetmcApi {
     }
     private fun firstNonBlank(json: JSONObject, vararg keys: String): String =
         keys.firstNotNullOfOrNull { key -> json.optString(key).takeIf { it.isNotBlank() && it != "null" } } ?: ""
+
+    private fun positiveDoubleOrNull(json: JSONObject, key: String): Double? {
+        if (!json.has(key) || json.isNull(key)) return null
+        val value = json.optDouble(key, Double.NaN)
+        return value.takeIf { it.isFinite() && it > 0.0 }
+    }
+
+    private fun optionalDouble(json: JSONObject, key: String): Double {
+        if (!json.has(key) || json.isNull(key)) return 0.0
+        val value = json.optDouble(key, Double.NaN)
+        return value.takeIf { it.isFinite() } ?: 0.0
+    }
 
     private fun requiredDouble(json: JSONObject, key: String): Double {
         if (!json.has(key) || json.isNull(key)) throw IOException("فیلد $key در پاسخ موجود نیست")

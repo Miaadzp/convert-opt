@@ -1,6 +1,7 @@
 package ir.miaad.optionheatmap.core.data
 
 import ir.miaad.optionheatmap.core.monitor.BestLimit1
+import ir.miaad.optionheatmap.core.monitor.BestLimits5
 import ir.miaad.optionheatmap.core.monitor.DayLimits
 import ir.miaad.optionheatmap.core.monitor.PriceInfo
 import kotlinx.coroutines.CancellationException
@@ -29,7 +30,8 @@ data class MarketSnapshotAttempt(
     val best: ApiAttemptStatus,
     val limitsData: DayLimits?,
     val priceData: PriceInfo?,
-    val bestData: BestLimit1?
+    val bestData: BestLimit1?,
+    val bestLimits5Data: BestLimits5? = null
 ) {
     val complete: Boolean get() = info.success && price.success && best.success
 }
@@ -43,7 +45,7 @@ class MarketDataReceiver(private val repository: InstrumentRepository = Instrume
     ): MarketSnapshotAttempt = coroutineScope {
         val info = async { call("Instrument/GetInstrumentInfo/$insCode") { repository.fetchDayLimits(insCode) } }
         val price = async { call("ClosingPrice/GetClosingPriceInfo/$insCode") { repository.fetchPriceInfo(insCode) } }
-        val best = async { call("BestLimits/$insCode") { repository.fetchBestLimit1(insCode) } }
+        val best = async { call("BestLimits/$insCode") { repository.fetchBestLimits(insCode) } }
 
         val infoResult = info.await()
         val priceResult = price.await()
@@ -59,7 +61,8 @@ class MarketDataReceiver(private val repository: InstrumentRepository = Instrume
             best = bestResult.status,
             limitsData = infoResult.data,
             priceData = priceResult.data,
-            bestData = bestResult.data
+            bestData = bestResult.data?.bestLimit1,
+            bestLimits5Data = bestResult.data?.bestLimits5
         )
     }
 

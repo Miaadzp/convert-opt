@@ -3,6 +3,7 @@ package ir.miaad.optionheatmap.core.monitor
 import android.content.Context
 import ir.miaad.optionheatmap.core.data.MarketDataReceiver
 import ir.miaad.optionheatmap.core.data.ApiAttemptStatus
+import ir.miaad.optionheatmap.core.calendar.WorkCalendarRepository
 
 import ir.miaad.optionheatmap.core.alerts.AlertCenter
 import ir.miaad.optionheatmap.core.data.InstrumentRepository
@@ -46,7 +47,8 @@ data class MonitorSymbolSnapshot(
     val infoHealth: ApiHealth = ApiHealth(),
     val priceHealth: ApiHealth = ApiHealth(),
     val bestHealth: ApiHealth = ApiHealth(),
-    val lastCompleteCycleMs: Long? = null
+    val lastCompleteCycleMs: Long? = null,
+    val bestLimits5: BestLimits5? = null
 )
 
 private class MutableSymbolState(val item: WatchlistItem) {
@@ -54,6 +56,7 @@ private class MutableSymbolState(val item: WatchlistItem) {
     val insCode: String = item.insCode
     var price: PriceInfo? = null
     var best: BestLimit1? = null
+    var bestLimits5: BestLimits5? = null
     var limits: DayLimits? = null
     var result: MonitorResult? = null
     var searchHealth = ApiHealth(DataFreshness.FRESH, System.currentTimeMillis())
@@ -95,6 +98,10 @@ object MonitorDataStore {
             synchronizeWatchlistLocked()
             if (!SettingsRepository.settings.first().monitoringEnabled) {
                 DiagnosticLog.i(TAG, "REFRESH_SKIPPED reason=master_monitor_off")
+                return@withLock
+            }
+            if (!WorkCalendarRepository.isMarketWindowOpen()) {
+                DiagnosticLog.i(TAG, "REFRESH_SKIPPED reason=outside_market_window")
                 return@withLock
             }
 
@@ -185,6 +192,7 @@ object MonitorDataStore {
         state.limits = limits
         state.price = price
         state.best = best
+        state.bestLimits5 = attempt.bestLimits5Data
 
         val tehran = ZonedDateTime.now(ZoneId.of("Asia/Tehran"))
         val input = MonitorInput(
@@ -268,7 +276,8 @@ object MonitorDataStore {
             infoHealth = infoHealth,
             priceHealth = priceHealth,
             bestHealth = bestHealth,
-            lastCompleteCycleMs = lastCompleteCycleMs
+            lastCompleteCycleMs = lastCompleteCycleMs,
+            bestLimits5 = bestLimits5
         )
     }
 }

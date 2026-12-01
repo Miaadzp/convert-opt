@@ -32,7 +32,10 @@ class ShortEngineScheduler(
     private val watchlistProvider: () -> List<WatchlistItem> = { WatchlistRepository.items.value.filter { it.enabled } },
     private val flowCycleOverride: (suspend (WatchlistItem) -> Unit)? = null,
     private val smartCycleOverride: (suspend (WatchlistItem) -> Unit)? = null,
-    private val intervalScale: Double = 1.0
+    private val intervalScale: Double = 1.0,
+    private val errorLogger: (String, Exception) -> Unit = { message, error ->
+        DiagnosticLog.e("OH-ShortEngines", message, error)
+    }
 ) {
     private var supervisor: Job? = null
 
@@ -66,7 +69,7 @@ class ShortEngineScheduler(
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
-                    DiagnosticLog.e(TAG, "FLOW_CYCLE_FAILED symbol=${item.symbol} insCode=${item.insCode}", error)
+                    errorLogger("FLOW_CYCLE_FAILED symbol=${item.symbol} insCode=${item.insCode}", error)
                 }
             }
             delay(intervalMs(refreshSeconds))
@@ -82,7 +85,7 @@ class ShortEngineScheduler(
                     throw cancelled
                 } catch (error: Exception) {
                     // In particular, a failed ClientType request skips this cycle; no previous value is reused.
-                    DiagnosticLog.e(TAG, "SMART_CYCLE_SKIPPED symbol=${item.symbol} insCode=${item.insCode}", error)
+                    errorLogger("SMART_CYCLE_SKIPPED symbol=${item.symbol} insCode=${item.insCode}", error)
                 }
             }
             delay(intervalMs(refreshSeconds))

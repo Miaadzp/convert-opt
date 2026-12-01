@@ -100,7 +100,8 @@ class ShortEngineSchedulerTest {
             watchlistProvider = { listOf(item) },
             flowCycleOverride = { throw IllegalStateException("flow failure") },
             smartCycleOverride = { smartCalls.incrementAndGet() },
-            intervalScale = 0.001
+            intervalScale = 0.001,
+            errorLogger = { _, _ -> }
         )
         val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
         scheduler.start(scope)

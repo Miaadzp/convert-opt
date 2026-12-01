@@ -186,6 +186,7 @@ object MonitorDataStore {
         )
 
         if (!attempt.complete) {
+            state.result = null
             logAttemptFailure(state.symbol, "GetInstrumentInfo", attempt.info)
             logAttemptFailure(state.symbol, "ClosingPriceInfo", attempt.price)
             logAttemptFailure(state.symbol, "BestLimits", attempt.best)

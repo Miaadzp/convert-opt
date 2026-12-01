@@ -12,7 +12,7 @@ class MidEnginesTest {
     private fun flow(t:Long,ofi:Double=0.2,voi:Double=0.2,price:Double=100.0)=FlowEngineResult(
         "نماد","flow",t,price,1000.0,FlowEngineMetrics(0.0,ofi,0.0,voi,0.0,0.0,0.0,0.0,0.0,"خنثی",100.0,100.0,200.0,200.0))
     private fun smart(t:Long,ind:Double=2e6,leg:Double=1e6,power:Double=2.0,voi:Double=0.2,price:Double=100.0)=SmartMoneyEngineResult(
-        "نماد","smart",t,price,1000.0,SmartMoneyEngineMetrics(0.0,power,leg,ind,"خنثی",false,false,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,"خنثی",voi))
+        "نماد","smart",t,price,1000.0,SmartMoneyEngineMetrics(0.0,power,leg,ind,"خنثی",false,false,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,"خنثی",voi))
 
     @Test fun replacementUpdatesTButKeepsLastMidSampleClock(){
         val h=history();assertTrue(h.push(H(1000,1.0),1000,60))

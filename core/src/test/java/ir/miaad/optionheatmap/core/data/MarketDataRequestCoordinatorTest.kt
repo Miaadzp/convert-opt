@@ -4,7 +4,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.withLock
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -43,5 +45,35 @@ class MarketDataRequestCoordinatorTest {
         }
         assertEquals("snapshot-2", nextCycle)
         assertEquals(2, calls.get())
+    }
+
+    @Test
+    fun distinctEndpointsRunInParallelButGlobalConcurrencyIsBounded() = runBlocking {
+        val active = AtomicInteger()
+        val maximumActive = AtomicInteger()
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val requests = (1..12).map { index ->
+            async {
+                MarketDataRequestCoordinator.execute("endpoint-$index/symbol-$index") {
+                    val now = active.incrementAndGet()
+                    maximumActive.updateAndGet { maxOf(it, now) }
+                    if (now == MarketDataRequestCoordinator.MAX_CONCURRENT_REQUESTS) started.complete(Unit)
+                    try {
+                        release.await()
+                        index
+                    } finally {
+                        active.decrementAndGet()
+                    }
+                }
+            }
+        }
+
+        started.await()
+        assertEquals(MarketDataRequestCoordinator.MAX_CONCURRENT_REQUESTS, active.get())
+        release.complete(Unit)
+        requests.forEach { it.await() }
+
+        assertEquals(MarketDataRequestCoordinator.MAX_CONCURRENT_REQUESTS, maximumActive.get())
     }
 }

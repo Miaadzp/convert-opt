@@ -3,15 +3,23 @@ package ir.miaad.optionheatmap.core.data
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 /**
  * Shares only requests that are in flight at the same time.
  * Completed values are removed immediately; a later cycle always performs a fresh request.
+ *
+ * A single global permit pool coordinates short engines and the queue-monitor receiver,
+ * preventing their combined endpoint fan-out from creating excessive parallel traffic.
  */
 object MarketDataRequestCoordinator {
+    const val MAX_CONCURRENT_REQUESTS: Int = 4
+
     private val mutex = Mutex()
+    private val requestPermits = Semaphore(MAX_CONCURRENT_REQUESTS)
     private val inFlight = mutableMapOf<String, CompletableDeferred<Any>>()
 
     @Suppress("UNCHECKED_CAST")
@@ -28,7 +36,7 @@ object MarketDataRequestCoordinator {
         if (!owner) return deferred.await() as T
 
         try {
-            val value = request()
+            val value = requestPermits.withPermit { request() }
             deferred.complete(value)
             return value
         } catch (error: Throwable) {

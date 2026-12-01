@@ -4,57 +4,168 @@ import ir.miaad.optionheatmap.core.data.WatchlistItem
 import ir.miaad.optionheatmap.core.settings.AppSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 
 class ShortEngineSchedulerTest {
     private val item = WatchlistItem("123", "نماد", "نماد آزمایشی")
 
     @Test
-    fun enginesRunOnIndependentIntervalsWithoutOverlappingTheirOwnCycles() = runBlocking {
+    fun refreshIntervalIsMeasuredBetweenCycleStartsWhenProcessingIsShorter() = runBlocking {
+        val starts = CopyOnWriteArrayList<Long>()
+        val scheduler = ShortEngineScheduler(
+            settingsFlowProvider = { MutableStateFlow(AppSettings(flowRefreshSeconds = 1, smartRefreshSeconds = 120)) },
+            watchlistProvider = { listOf(item) },
+            flowCycleOverride = {
+                starts += System.nanoTime()
+                delay(25)
+            },
+            smartCycleOverride = { delay(10_000) },
+            intervalScale = 0.1
+        )
+        val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+        scheduler.start(scope)
+        withTimeout(1_000) {
+            while (starts.size < 3) delay(5)
+        }
+        scheduler.stop()
+        scope.cancel()
+
+        val intervals = starts.zipWithNext { a, b -> (b - a) / 1_000_000L }
+        assertTrue("processing time must not be added to refresh interval: $intervals", intervals.all { it in 75L..170L })
+    }
+
+    @Test
+    fun nextCycleStartsImmediatelyWhenProcessingExceedsTargetInterval() = runBlocking {
+        val starts = CopyOnWriteArrayList<Long>()
+        val scheduler = ShortEngineScheduler(
+            settingsFlowProvider = { MutableStateFlow(AppSettings(flowRefreshSeconds = 1, smartRefreshSeconds = 120)) },
+            watchlistProvider = { listOf(item) },
+            flowCycleOverride = {
+                starts += System.nanoTime()
+                delay(65)
+            },
+            smartCycleOverride = { delay(10_000) },
+            intervalScale = 0.02
+        )
+        val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+        scheduler.start(scope)
+        withTimeout(1_000) {
+            while (starts.size < 3) delay(5)
+        }
+        scheduler.stop()
+        scope.cancel()
+
+        val intervals = starts.zipWithNext { a, b -> (b - a) / 1_000_000L }
+        assertTrue("long cycles should not receive an additional refresh delay: $intervals", intervals.all { it in 60L..180L })
+    }
+
+    @Test
+    fun aSingleEngineNeverOverlapsItsOwnCycles() = runBlocking {
+        val active = AtomicInteger()
+        val maximumActive = AtomicInteger()
+        val calls = AtomicInteger()
+        val scheduler = ShortEngineScheduler(
+            settingsFlowProvider = { MutableStateFlow(AppSettings(flowRefreshSeconds = 1, smartRefreshSeconds = 120)) },
+            watchlistProvider = { listOf(item) },
+            flowCycleOverride = {
+                val now = active.incrementAndGet()
+                maximumActive.updateAndGet { maxOf(it, now) }
+                calls.incrementAndGet()
+                delay(45)
+                active.decrementAndGet()
+            },
+            smartCycleOverride = { delay(10_000) },
+            intervalScale = 0.005
+        )
+        val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+        scheduler.start(scope)
+        delay(220)
+        scheduler.stop()
+        scope.cancel()
+
+        assertTrue(calls.get() >= 3)
+        assertEquals(1, maximumActive.get())
+    }
+
+    @Test
+    fun enginesRemainIndependentAndOneEngineFailureDoesNotStopTheOther() = runBlocking {
         val settings = MutableStateFlow(AppSettings(flowRefreshSeconds = 1, smartRefreshSeconds = 2))
         val flowCalls = AtomicInteger()
         val smartCalls = AtomicInteger()
-        val flowActive = AtomicInteger()
-        val smartActive = AtomicInteger()
-        val maxFlowActive = AtomicInteger()
-        val maxSmartActive = AtomicInteger()
         val scheduler = ShortEngineScheduler(
             settingsFlowProvider = { settings },
             watchlistProvider = { listOf(item) },
             flowCycleOverride = {
-                val active = flowActive.incrementAndGet()
-                maxFlowActive.updateAndGet { maxOf(it, active) }
                 flowCalls.incrementAndGet()
-                delay(30)
-                flowActive.decrementAndGet()
+                throw IllegalStateException("flow failure")
             },
             smartCycleOverride = {
-                val active = smartActive.incrementAndGet()
-                maxSmartActive.updateAndGet { maxOf(it, active) }
                 smartCalls.incrementAndGet()
-                delay(30)
-                smartActive.decrementAndGet()
+                delay(5)
             },
-            intervalScale = 0.01
+            intervalScale = 0.01,
+            errorLogger = { _, _ -> }
         )
         val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
         scheduler.start(scope)
-        delay(520)
+        delay(180)
         scheduler.stop()
         scope.cancel()
 
         assertTrue(flowCalls.get() > smartCalls.get())
-        assertEquals(1, maxFlowActive.get())
-        assertEquals(1, maxSmartActive.get())
+        assertTrue(smartCalls.get() > 0)
+    }
+
+    @Test
+    fun workerPoolProcessesAllSymbolsAndIsolatesOneSymbolFailure() = runBlocking {
+        val items = (1..25).map { index ->
+            WatchlistItem(index.toString(), "SYM$index", "نماد $index")
+        }
+        val attempted = AtomicInteger()
+        val successful = AtomicInteger()
+        val activeWorkers = AtomicInteger()
+        val maximumWorkers = AtomicInteger()
+        val scheduler = ShortEngineScheduler(
+            settingsFlowProvider = { MutableStateFlow(AppSettings(flowRefreshSeconds = 120, smartRefreshSeconds = 120)) },
+            watchlistProvider = { items },
+            flowCycleOverride = { symbol ->
+                val active = activeWorkers.incrementAndGet()
+                maximumWorkers.updateAndGet { maxOf(it, active) }
+                attempted.incrementAndGet()
+                try {
+                    if (symbol.symbol == "SYM1") error("single-symbol failure")
+                    delay(12)
+                    successful.incrementAndGet()
+                } finally {
+                    activeWorkers.decrementAndGet()
+                }
+            },
+            smartCycleOverride = { },
+            intervalScale = 0.01,
+            workerCount = 3,
+            errorLogger = { _, _ -> }
+        )
+        val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+        scheduler.start(scope)
+        withTimeout(2_000) {
+            while (successful.get() < 24) delay(5)
+        }
+        scheduler.stop()
+        scope.cancel()
+
+        assertEquals(25, attempted.get())
+        assertEquals(24, successful.get())
+        assertTrue("worker pool should process symbols concurrently", maximumWorkers.get() in 2..3)
     }
 
     @Test
@@ -89,25 +200,5 @@ class ShortEngineSchedulerTest {
         assertTrue(smartCalls.get() > stoppedSmart)
         scheduler.stop()
         scope.cancel()
-    }
-
-    @Test
-    fun oneEngineFailureDoesNotStopTheOther() = runBlocking {
-        val settings = MutableStateFlow(AppSettings())
-        val smartCalls = AtomicInteger()
-        val scheduler = ShortEngineScheduler(
-            settingsFlowProvider = { settings },
-            watchlistProvider = { listOf(item) },
-            flowCycleOverride = { throw IllegalStateException("flow failure") },
-            smartCycleOverride = { smartCalls.incrementAndGet() },
-            intervalScale = 0.001,
-            errorLogger = { _, _ -> }
-        )
-        val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
-        scheduler.start(scope)
-        delay(60)
-        scheduler.stop()
-        scope.cancel()
-        assertTrue(smartCalls.get() > 0)
     }
 }

@@ -155,8 +155,10 @@ object MonitorDataStore {
     ) {
         val insCode = state.insCode
         if (!WatchlistRepository.isActive(insCode) || !SettingsRepository.settings.first().monitoringEnabled) return
+        val marketWindowOpen = WorkCalendarRepository.isMarketWindowOpen()
+        if (!marketWindowOpen) state.result = null
 
-        // Every attempt fetches all three endpoints afresh. Results from older attempts are never mixed.
+        // Every attempt fetches all three endpoints afresh. Each successful endpoint is applied independently.
         val attempt = receiver.receive(cycleId, state.symbol, insCode, cycleStartedAtMs)
         val recoveryEligible = SettingsRepository.settings.first().monitoringEnabled
         MarketCycleStore.record(attempt, recoveryEligible)
@@ -201,7 +203,7 @@ object MonitorDataStore {
 
         // Outside the exchange session, endpoint values may still be useful for display,
         // but queue analysis and alerts must not be generated from a closed-market book.
-        if (!WorkCalendarRepository.isMarketWindowOpen()) {
+        if (!marketWindowOpen) {
             DiagnosticLog.i(TAG, "ANALYSIS_SKIPPED cycle_id=$cycleId symbol=${state.symbol} reason=outside_market_window")
             return
         }

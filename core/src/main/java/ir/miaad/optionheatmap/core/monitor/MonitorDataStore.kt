@@ -2,6 +2,7 @@ package ir.miaad.optionheatmap.core.monitor
 
 import android.content.Context
 import ir.miaad.optionheatmap.core.data.MarketDataReceiver
+import ir.miaad.optionheatmap.core.data.successfulData
 import ir.miaad.optionheatmap.core.data.ApiAttemptStatus
 import ir.miaad.optionheatmap.core.calendar.WorkCalendarRepository
 
@@ -166,19 +167,20 @@ object MonitorDataStore {
 
         // Apply each successfully parsed endpoint independently. A failure in one
         // endpoint must not discard valid price or order-book data from its siblings.
-        if (attempt.info.success && attempt.limitsData != null) state.limits = attempt.limitsData
-        if (attempt.price.success && attempt.priceData != null) state.price = attempt.priceData
-        if (attempt.best.success && attempt.bestData != null) {
-            state.best = attempt.bestData
-            state.bestLimits5 = attempt.bestLimits5Data
+        val successfulData = attempt.successfulData()
+        successfulData.limits?.let { state.limits = it }
+        successfulData.price?.let { state.price = it }
+        successfulData.best?.let {
+            state.best = it
+            state.bestLimits5 = successfulData.bestLimits5
         }
 
         DiagnosticLog.i(
             TAG,
             "ENDPOINT_APPLY cycle_id=$cycleId symbol=${state.symbol} " +
-                "infoApplied=${attempt.info.success && attempt.limitsData != null} " +
-                "priceApplied=${attempt.price.success && attempt.priceData != null} " +
-                "bestApplied=${attempt.best.success && attempt.bestData != null} complete=${attempt.complete}"
+                "infoApplied=${successfulData.limits != null} " +
+                "priceApplied=${successfulData.price != null} " +
+                "bestApplied=${successfulData.best != null} complete=${attempt.complete}"
         )
 
         if (!attempt.complete) {

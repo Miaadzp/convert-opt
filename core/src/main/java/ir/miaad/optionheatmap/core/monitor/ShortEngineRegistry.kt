@@ -4,4 +4,6 @@ package ir.miaad.optionheatmap.core.monitor
 object ShortEngineRegistry {
     val flow = FlowEngine()
     val smartMoney = SmartMoneyEngine()
+    val flowMid = FlowMidEngine()
+    val smartMoneyMid = SmartMoneyMidEngine()
 }

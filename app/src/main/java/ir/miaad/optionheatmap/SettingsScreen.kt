@@ -41,8 +41,12 @@ fun SettingsScreen(
     var draft by remember(settings) { mutableStateOf(settings) }
     var flowRefreshText by remember(settings.flowRefreshSeconds) { mutableStateOf(settings.flowRefreshSeconds.toString()) }
     var smartRefreshText by remember(settings.smartRefreshSeconds) { mutableStateOf(settings.smartRefreshSeconds.toString()) }
+    var flowMidRefreshText by remember(settings.flowMidRefreshSeconds) { mutableStateOf(settings.flowMidRefreshSeconds.toString()) }
+    var smartMidRefreshText by remember(settings.smartMidRefreshSeconds) { mutableStateOf(settings.smartMidRefreshSeconds.toString()) }
     val flowRefreshValue = flowRefreshText.toEnglishDigits().toIntOrNull()
     val smartRefreshValue = smartRefreshText.toEnglishDigits().toIntOrNull()
+    val flowMidRefreshValue = flowMidRefreshText.toEnglishDigits().toIntOrNull()
+    val smartMidRefreshValue = smartMidRefreshText.toEnglishDigits().toIntOrNull()
     val flowRefreshError = when {
         flowRefreshValue == null -> "عدد صحیح وارد کنید"
         flowRefreshValue !in 5..120 -> "مقدار مجاز: 5 تا 120 ثانیه"
@@ -51,6 +55,16 @@ fun SettingsScreen(
     val smartRefreshError = when {
         smartRefreshValue == null -> "عدد صحیح وارد کنید"
         smartRefreshValue !in 10..120 -> "مقدار مجاز: 10 تا 120 ثانیه"
+        else -> null
+    }
+    val flowMidRefreshError = when {
+        flowMidRefreshValue == null -> "عدد صحیح وارد کنید"
+        flowMidRefreshValue !in 30..300 -> "مقدار مجاز: 30 تا 300 ثانیه"
+        else -> null
+    }
+    val smartMidRefreshError = when {
+        smartMidRefreshValue == null -> "عدد صحیح وارد کنید"
+        smartMidRefreshValue !in 30..300 -> "مقدار مجاز: 30 تا 300 ثانیه"
         else -> null
     }
     val labels = listOf("هشدارها", "اعلانات", "نمایش", "داده‌ها")
@@ -127,15 +141,24 @@ fun SettingsScreen(
                 smartRefreshError?.let { Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.error, fontSize = 10.sp) }
                 Text("جریان سفارش: پیش‌فرض 10، محدوده 5 تا 120", fontSize = 10.sp)
                 Text("پول هوشمند: پیش‌فرض 15، محدوده 10 تا 120", fontSize = 10.sp)
+                Text("فاصله ثبت نمونه در موتورهای میان‌مدت", fontSize = 12.sp)
+                OutlinedTextField(value = flowMidRefreshText, onValueChange = { flowMidRefreshText = it.filter(Char::isDigit) }, label = { Text("جریان سفارش میان‌مدت (ثانیه)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), isError = flowMidRefreshError != null, singleLine = true, modifier = Modifier.fillMaxWidth())
+                flowMidRefreshError?.let { Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.error, fontSize = 10.sp) }
+                OutlinedTextField(value = smartMidRefreshText, onValueChange = { smartMidRefreshText = it.filter(Char::isDigit) }, label = { Text("پول هوشمند میان‌مدت (ثانیه)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), isError = smartMidRefreshError != null, singleLine = true, modifier = Modifier.fillMaxWidth())
+                smartMidRefreshError?.let { Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.error, fontSize = 10.sp) }
+                Text("هر دو موتور میان‌مدت: پیش‌فرض 60، محدوده 30 تا 300", fontSize = 10.sp)
+                Text("این فاصله فقط ثبت نمونه را تنظیم می‌کند؛ دریافت داده از موتور کوتاه است.", fontSize = 10.sp)
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             Button(
-                enabled = flowRefreshError == null && smartRefreshError == null,
+                enabled = flowRefreshError == null && smartRefreshError == null && flowMidRefreshError == null && smartMidRefreshError == null,
                 onClick = {
                     onSave(draft.copy(
                         flowRefreshSeconds = requireNotNull(flowRefreshValue),
-                        smartRefreshSeconds = requireNotNull(smartRefreshValue)
+                        smartRefreshSeconds = requireNotNull(smartRefreshValue),
+                        flowMidRefreshSeconds = requireNotNull(flowMidRefreshValue),
+                        smartMidRefreshSeconds = requireNotNull(smartMidRefreshValue)
                     ))
                 }
             ) { Text("ذخیره") }

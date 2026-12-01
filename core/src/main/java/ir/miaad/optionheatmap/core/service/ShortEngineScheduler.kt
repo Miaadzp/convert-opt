@@ -6,6 +6,7 @@ import ir.miaad.optionheatmap.core.data.WatchlistItem
 import ir.miaad.optionheatmap.core.data.WatchlistRepository
 import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
 import ir.miaad.optionheatmap.core.monitor.FlowEngine
+import ir.miaad.optionheatmap.core.monitor.MidEngineCoordinator
 import ir.miaad.optionheatmap.core.monitor.ShortEngineRegistry
 import ir.miaad.optionheatmap.core.monitor.SmartMoneyEngine
 import ir.miaad.optionheatmap.core.settings.AppSettings
@@ -42,7 +43,8 @@ class ShortEngineScheduler(
     private val workerCount: Int = DEFAULT_WORKER_COUNT,
     private val errorLogger: (String, Exception) -> Unit = { message, error ->
         DiagnosticLog.e("OH-ShortEngines", message, error)
-    }
+    },
+    private val midEngineCoordinator: MidEngineCoordinator = MidEngineCoordinator(errorLogger = errorLogger)
 ) {
     private var supervisor: Job? = null
 
@@ -57,8 +59,8 @@ class ShortEngineScheduler(
             settingsFlowProvider().collectLatest { settings ->
                 if (!settings.monitoringEnabled) return@collectLatest
                 coroutineScope {
-                    launch { runFlowLoop(settings.flowRefreshSeconds) }
-                    launch { runSmartLoop(settings.smartRefreshSeconds) }
+                    launch { runFlowLoop(settings.flowRefreshSeconds, settings.flowMidRefreshSeconds) }
+                    launch { runSmartLoop(settings.smartRefreshSeconds, settings.smartMidRefreshSeconds) }
                 }
             }
         }
@@ -69,15 +71,15 @@ class ShortEngineScheduler(
         supervisor = null
     }
 
-    private suspend fun runFlowLoop(refreshSeconds: Int) {
+    private suspend fun runFlowLoop(refreshSeconds: Int, midRefreshSeconds: Int) {
         runEngineLoop(refreshSeconds, "FLOW") { item ->
-            if (flowCycleOverride != null) flowCycleOverride.invoke(item) else processFlow(item)
+            if (flowCycleOverride != null) flowCycleOverride.invoke(item) else processFlow(item, midRefreshSeconds)
         }
     }
 
-    private suspend fun runSmartLoop(refreshSeconds: Int) {
+    private suspend fun runSmartLoop(refreshSeconds: Int, midRefreshSeconds: Int) {
         runEngineLoop(refreshSeconds, "SMART") { item ->
-            if (smartCycleOverride != null) smartCycleOverride.invoke(item) else processSmart(item)
+            if (smartCycleOverride != null) smartCycleOverride.invoke(item) else processSmart(item, midRefreshSeconds)
         }
     }
 
@@ -136,7 +138,7 @@ class ShortEngineScheduler(
         }
     }
 
-    private suspend fun processFlow(item: WatchlistItem) = supervisorScope {
+    private suspend fun processFlow(item: WatchlistItem, midRefreshSeconds: Int) = supervisorScope {
         // Independent endpoints start concurrently. A failed endpoint must not cancel the other request.
         val bestRequest = async {
             MarketDataRequestCoordinator.execute("BestLimits/${item.insCode}") {
@@ -148,16 +150,17 @@ class ShortEngineScheduler(
                 repository.fetchPriceInfo(item.insCode)
             }
         }
-        flowEngine.process(
+        val shortResult = flowEngine.process(
             item.symbol,
             item.insCode,
             bestRequest.await(),
             priceRequest.await(),
             System.currentTimeMillis()
         )
+        midEngineCoordinator.onFlowShortResult(shortResult, midRefreshSeconds)
     }
 
-    private suspend fun processSmart(item: WatchlistItem) = supervisorScope {
+    private suspend fun processSmart(item: WatchlistItem, midRefreshSeconds: Int) = supervisorScope {
         // ClientType failure skips only this symbol's Smart Money cycle and leaves sibling requests isolated.
         val bestRequest = async {
             MarketDataRequestCoordinator.execute("BestLimits/${item.insCode}") {
@@ -174,7 +177,7 @@ class ShortEngineScheduler(
                 repository.fetchClientType(item.insCode)
             }
         }
-        smartMoneyEngine.process(
+        val shortResult = smartMoneyEngine.process(
             item.symbol,
             item.insCode,
             bestRequest.await(),
@@ -182,6 +185,7 @@ class ShortEngineScheduler(
             clientRequest.await(),
             System.currentTimeMillis()
         )
+        midEngineCoordinator.onSmartMoneyShortResult(shortResult, midRefreshSeconds)
     }
 
     private fun intervalMs(seconds: Int): Long =

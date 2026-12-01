@@ -94,7 +94,7 @@ class DataSyncService : Service() {
                     val marketOpen = WorkCalendarRepository.isMarketWindowOpen()
                     updateNotification(
                         if (marketOpen) "رصد فعال • دور $counter"
-                        else "دریافت داده • خارج از ساعت معامله • دور $counter"
+                        else "سرویس فعال • خارج از ساعات معاملات • دور $counter"
                     )
                 } catch (error: Exception) {
                     updateNotification("خطای موقت دریافت داده؛ تلاش مجدد...")

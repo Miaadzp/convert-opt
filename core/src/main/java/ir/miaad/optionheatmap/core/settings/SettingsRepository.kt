@@ -45,6 +45,10 @@ object SettingsRepository {
         }
     }
 
+    internal fun initializeForTests(dataStore: DataStore<Preferences>) {
+        synchronized(this) { store = dataStore }
+    }
+
     val settings: Flow<AppSettings>
         get() = requireNotNull(store) { "Initialize SettingsRepository first" }.data
             .catch { if (it is IOException) emit(emptyPreferences()) else throw it }

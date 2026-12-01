@@ -52,7 +52,7 @@ class ShortEngineScheduler(
     private val midEngineCoordinator: MidEngineCoordinator = MidEngineCoordinator(errorLogger = errorLogger)
 ) {
     private val flowMidRefreshSeconds = MutableStateFlow(60)
-    private val smartMidRefreshSeconds = MutableStateFlow(60)
+    private val smartMoneyMidRefreshSeconds = MutableStateFlow(60)
     private var supervisor: Job? = null
 
     init {

@@ -75,7 +75,7 @@ class TsetmcApi {
             }
         }
         DiagnosticLog.i(TAG, "MODEL_PARSE_OK endpoint=GetInstrumentSearch rootRows=${rows.length()} extractedHits=${hits.size} requiredFields=insCode,symbol")
-        hits
+        return hits
     }
 
 
@@ -105,7 +105,7 @@ class TsetmcApi {
             }
         }
         DiagnosticLog.i(TAG, "MODEL_PARSE_OK endpoint=GetInstrumentOptionMarketWatch rootRows=${rows.length()} extractedContracts=${contracts.size} requiredFields=insCode,symbol,fullName")
-        contracts
+        return contracts
     }
 
     private fun normalizeOptionText(value: String): String = value

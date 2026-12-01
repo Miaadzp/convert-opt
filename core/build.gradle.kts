@@ -15,6 +15,10 @@ android {
         buildConfig = true
     }
 
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+
     buildTypes {
         debug {
             // Temporary diagnostic switch. Set to false to disable in Debug builds.

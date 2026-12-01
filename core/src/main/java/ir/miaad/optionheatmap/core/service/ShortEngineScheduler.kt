@@ -13,8 +13,9 @@ import ir.miaad.optionheatmap.core.settings.SettingsRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -23,7 +24,12 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 
-/** Owns two independent, non-overlapping short-engine loops inside the existing service lifecycle. */
+/**
+ * Runs independent short-engine loops.
+ *
+ * Refresh intervals are start-to-start targets. Each engine has a bounded worker pool,
+ * and the shared request coordinator applies the global network concurrency limit.
+ */
 class ShortEngineScheduler(
     private val repository: InstrumentRepository = InstrumentRepository(),
     val flowEngine: FlowEngine = ShortEngineRegistry.flow,
@@ -33,6 +39,7 @@ class ShortEngineScheduler(
     private val flowCycleOverride: (suspend (WatchlistItem) -> Unit)? = null,
     private val smartCycleOverride: (suspend (WatchlistItem) -> Unit)? = null,
     private val intervalScale: Double = 1.0,
+    private val workerCount: Int = DEFAULT_WORKER_COUNT,
     private val errorLogger: (String, Exception) -> Unit = { message, error ->
         DiagnosticLog.e("OH-ShortEngines", message, error)
     }
@@ -41,6 +48,7 @@ class ShortEngineScheduler(
 
     init {
         require(intervalScale > 0.0) { "intervalScale must be positive" }
+        require(workerCount > 0) { "workerCount must be positive" }
     }
 
     fun start(scope: CoroutineScope) {
@@ -62,60 +70,125 @@ class ShortEngineScheduler(
     }
 
     private suspend fun runFlowLoop(refreshSeconds: Int) {
-        while (kotlin.coroutines.coroutineContext.isActive) {
-            watchlistProvider().forEach { item ->
-                try {
-                    if (flowCycleOverride != null) flowCycleOverride.invoke(item) else processFlow(item)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    errorLogger("FLOW_CYCLE_FAILED symbol=${item.symbol} insCode=${item.insCode}", error)
-                }
-            }
-            delay(intervalMs(refreshSeconds))
+        runEngineLoop(refreshSeconds, "FLOW") { item ->
+            if (flowCycleOverride != null) flowCycleOverride.invoke(item) else processFlow(item)
         }
     }
 
     private suspend fun runSmartLoop(refreshSeconds: Int) {
+        runEngineLoop(refreshSeconds, "SMART") { item ->
+            if (smartCycleOverride != null) smartCycleOverride.invoke(item) else processSmart(item)
+        }
+    }
+
+    /** The interval is measured from the beginning of this cycle to the beginning of the next. */
+    private suspend fun runEngineLoop(
+        refreshSeconds: Int,
+        engineName: String,
+        processItem: suspend (WatchlistItem) -> Unit
+    ) {
+        val targetIntervalMs = intervalMs(refreshSeconds)
         while (kotlin.coroutines.coroutineContext.isActive) {
-            watchlistProvider().forEach { item ->
-                try {
-                    if (smartCycleOverride != null) smartCycleOverride.invoke(item) else processSmart(item)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    // In particular, a failed ClientType request skips this cycle; no previous value is reused.
-                    errorLogger("SMART_CYCLE_SKIPPED symbol=${item.symbol} insCode=${item.insCode}", error)
+            val cycleStartedAtNanos = System.nanoTime()
+            try {
+                runWorkerPool(watchlistProvider(), engineName, processItem)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                errorLogger("${engineName}_CYCLE_FAILED", error)
+            }
+
+            val elapsedMs = (System.nanoTime() - cycleStartedAtNanos) / NANOS_PER_MILLI
+            val remainingMs = targetIntervalMs - elapsedMs
+            if (remainingMs > 0L) delay(remainingMs)
+            // An overrun starts the next cycle immediately after this one completes.
+        }
+    }
+
+    /** Fixed-size worker pool; one symbol failure is isolated to that symbol. */
+    private suspend fun runWorkerPool(
+        items: List<WatchlistItem>,
+        engineName: String,
+        processItem: suspend (WatchlistItem) -> Unit
+    ) = coroutineScope {
+        if (items.isEmpty()) return@coroutineScope
+        val queue = Channel<WatchlistItem>(workerCount)
+        try {
+            repeat(workerCount) {
+                launch {
+                    for (item in queue) {
+                        try {
+                            processItem(item)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (error: Exception) {
+                            errorLogger(
+                                "${engineName}_SYMBOL_FAILED symbol=${item.symbol} insCode=${item.insCode}",
+                                error
+                            )
+                        }
+                    }
                 }
             }
-            delay(intervalMs(refreshSeconds))
+            items.forEach { queue.send(it) }
+        } finally {
+            queue.close()
         }
     }
 
-    private suspend fun processFlow(item: WatchlistItem) {
-        val best = MarketDataRequestCoordinator.execute("BestLimits/${item.insCode}") {
-            repository.fetchBestLimits(item.insCode)
+    private suspend fun processFlow(item: WatchlistItem) = supervisorScope {
+        // Independent endpoints start concurrently. A failed endpoint must not cancel the other request.
+        val bestRequest = async {
+            MarketDataRequestCoordinator.execute("BestLimits/${item.insCode}") {
+                repository.fetchBestLimits(item.insCode)
+            }
         }
-        val price = MarketDataRequestCoordinator.execute("ClosingPrice/GetClosingPriceInfo/${item.insCode}") {
-            repository.fetchPriceInfo(item.insCode)
+        val priceRequest = async {
+            MarketDataRequestCoordinator.execute("ClosingPrice/GetClosingPriceInfo/${item.insCode}") {
+                repository.fetchPriceInfo(item.insCode)
+            }
         }
-        flowEngine.process(item.symbol, item.insCode, best, price, System.currentTimeMillis())
+        flowEngine.process(
+            item.symbol,
+            item.insCode,
+            bestRequest.await(),
+            priceRequest.await(),
+            System.currentTimeMillis()
+        )
     }
 
-    private suspend fun processSmart(item: WatchlistItem) {
-        val best = MarketDataRequestCoordinator.execute("BestLimits/${item.insCode}") {
-            repository.fetchBestLimits(item.insCode)
+    private suspend fun processSmart(item: WatchlistItem) = supervisorScope {
+        // ClientType failure skips only this symbol's Smart Money cycle and leaves sibling requests isolated.
+        val bestRequest = async {
+            MarketDataRequestCoordinator.execute("BestLimits/${item.insCode}") {
+                repository.fetchBestLimits(item.insCode)
+            }
         }
-        val price = MarketDataRequestCoordinator.execute("ClosingPrice/GetClosingPriceInfo/${item.insCode}") {
-            repository.fetchPriceInfo(item.insCode)
+        val priceRequest = async {
+            MarketDataRequestCoordinator.execute("ClosingPrice/GetClosingPriceInfo/${item.insCode}") {
+                repository.fetchPriceInfo(item.insCode)
+            }
         }
-        val client = MarketDataRequestCoordinator.execute("ClientType/GetClientType/${item.insCode}/1/0") {
-            repository.fetchClientType(item.insCode)
+        val clientRequest = async {
+            MarketDataRequestCoordinator.execute("ClientType/GetClientType/${item.insCode}/1/0") {
+                repository.fetchClientType(item.insCode)
+            }
         }
-        smartMoneyEngine.process(item.symbol, item.insCode, best, price, client, System.currentTimeMillis())
+        smartMoneyEngine.process(
+            item.symbol,
+            item.insCode,
+            bestRequest.await(),
+            priceRequest.await(),
+            clientRequest.await(),
+            System.currentTimeMillis()
+        )
     }
 
-    private fun intervalMs(seconds: Int): Long = (seconds * 1_000.0 * intervalScale).toLong().coerceAtLeast(1L)
+    private fun intervalMs(seconds: Int): Long =
+        (seconds * 1_000.0 * intervalScale).toLong().coerceAtLeast(1L)
 
-    private companion object { const val TAG = "OH-ShortEngines" }
+    private companion object {
+        const val DEFAULT_WORKER_COUNT = 3
+        const val NANOS_PER_MILLI = 1_000_000L
+    }
 }

@@ -124,3 +124,41 @@
 ### اعتبارسنجی
 - CI برای commit کد `45e7111f048530cd8033b6366b7824ecaf45b02b` در حال اجرا هنگام ثبت این یادداشت بود: run [46724438364](https://github.com/Miaadzp/convert-opt/actions/runs/46724438364).
 - نتیجه `testDebugUnitTest` و `assembleDebug` در این مرحله هنوز تأیید نشده است؛ تا دریافت نتیجه موفق، این اصلاح را از نظر build نهایی تأییدشده اعلام نکن.
+
+
+## مرحله ۳ — موتورهای میان‌مدت (تکمیل فنی با شواهد CI، 2026-12-02)
+
+### پیاده‌سازی
+- مرجع معماری/رفتار اصلی: `Claud.md` و `index(5).html` نسخه 2.8؛ مرجع منطق میان‌مدت: فقط توابع `pushMidSample`، `sumMid`، `scoreFlowMid` و `scoreSmartMid` در `option-chain-smart-v2.9.html`.
+- `MidSampleHistory` semantics دقیق جایگزینی نمونه را حفظ می‌کند: در فاصله کمتر از gap، عضو آخر با داده تازه جایگزین و timestamp آن به‌روز می‌شود، اما `lastMidSample` ثابت می‌ماند. نمونه جدید فقط با رسیدن فاصله از آخرین نمونه‌برداری واقعی به gap اضافه می‌شود.
+- پنجره‌ها، ضرایب، فیلترهای تعداد نمونه، آستانه‌های bias و پاک‌سازی تاریخچه بیش از چهار ساعت منتقل شده‌اند.
+- Flow Mid فقط از خروجی موفق `FlowEngine` و Smart Money Mid فقط از خروجی موفق `SmartMoneyEngine` تغذیه می‌شود؛ هیچ endpoint یا درخواست شبکه تازه‌ای اضافه نشده است.
+- تنظیمات مستقل Flow Mid و Smart Money Mid در DataStore ذخیره می‌شوند؛ هر دو پیش‌فرض 60 ثانیه و محدوده مجاز 30 تا 300 ثانیه دارند. مقدار نامعتبر در UI و repository رد می‌شود.
+- تغییر تنظیم میان‌مدت به‌تنهایی چرخه دریافت کوتاه متناظر را restart نمی‌کند؛ بازه کوتاه و بازه میان‌مدت دو کنترل جدا هستند.
+- اجرای موتورهای میان‌مدت در چرخه پس‌زمینه موجود و پس از موفقیت موتور کوتاه است؛ به باز بودن تب یا نمای انتخاب‌شده وابسته نیست.
+- خطای Flow Mid و Smart Money Mid مستقل ثبت و ایزوله می‌شود.
+
+### فایل‌های تغییرکرده
+- `core/src/main/java/ir/miaad/optionheatmap/core/monitor/MidEngines.kt`
+- `core/src/main/java/ir/miaad/optionheatmap/core/monitor/ShortEngineRegistry.kt`
+- `core/src/main/java/ir/miaad/optionheatmap/core/service/ShortEngineScheduler.kt`
+- `core/src/main/java/ir/miaad/optionheatmap/core/settings/AppSettings.kt`
+- `core/src/main/java/ir/miaad/optionheatmap/core/settings/SettingsRepository.kt`
+- `app/src/main/java/ir/miaad/optionheatmap/SettingsScreen.kt`
+- `core/src/test/java/ir/miaad/optionheatmap/core/monitor/MidEnginesTest.kt`
+- `core/src/test/java/ir/miaad/optionheatmap/core/settings/MidRefreshSettingsTest.kt`
+- `core/src/test/java/ir/miaad/optionheatmap/core/settings/MidRefreshSettingsRepositoryTest.kt`
+- `core/src/test/java/ir/miaad/optionheatmap/core/service/ShortEngineSchedulerTest.kt`
+
+### شواهد CI
+- کد مرحله ۳: commit `9cae0381be2b34b343b0e7e28a17000a0fc5be84`.
+- workflow: [run 46756083410](https://github.com/Miaadzp/convert-opt/actions/runs/46756083410)، attempt 2، نتیجه نهایی `success`.
+- `./gradlew testDebugUnitTest --stacktrace`: موفق؛ `:core:testDebugUnitTest` اجرا شد و ماژول‌های feature/app فاقد source test با `NO-SOURCE` گزارش شدند.
+- `./gradlew assembleDebug --stacktrace`: موفق؛ taskهای `:core:assembleDebug`، `:app:assembleDebug` و featureها موفق شدند.
+- Upload artifact در همان workflow موفق بود.
+- اجرای محلی Gradle در محیط این گفتگو انجام نشد؛ نتیجه موفق مربوط به CI است، نه تست محلی.
+- آزمون runtime روی دستگاه واقعی انجام نشده است؛ بنابراین رفتار واقعی سرویس پس‌زمینه روی دستگاه هنوز تأیید میدانی نشده است.
+
+### وضعیت
+- مرحله ۳ از نظر پیاده‌سازی، تست واحد CI و build قابل تکمیل است.
+- عدم اجرای تست محلی و عدم آزمون دستگاه به‌عنوان محدودیت‌های اعتبارسنجی ثبت می‌شوند؛ این موارد به معنی ادعای تست محلی یا تأیید runtime نیستند.

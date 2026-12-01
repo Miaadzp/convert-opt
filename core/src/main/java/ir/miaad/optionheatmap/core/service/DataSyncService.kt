@@ -31,6 +31,7 @@ class DataSyncService : Service() {
     private val serviceScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     private var wakeLock: PowerManager.WakeLock? = null
     private var pollingJob: Job? = null
+    private val shortEngineScheduler = ShortEngineScheduler()
 
     companion object {
         const val CHANNEL_ID = "data_sync_channel"
@@ -53,6 +54,7 @@ class DataSyncService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             pollingJob?.cancel()
+            shortEngineScheduler.stop()
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelfResult(startId)
             return START_NOT_STICKY
@@ -69,6 +71,7 @@ class DataSyncService : Service() {
     }
 
     private fun startPolling() {
+        shortEngineScheduler.start(serviceScope)
         if (pollingJob?.isActive == true) return
         pollingJob = serviceScope.launch {
             var counter = 0
@@ -147,6 +150,7 @@ class DataSyncService : Service() {
     // Android 15+ برای سرویس dataSync پس از سهمیه زمانی این callback را فراخوانی می‌کند.
     override fun onTimeout(startId: Int, fgsType: Int) {
         pollingJob?.cancel()
+        shortEngineScheduler.stop()
         serviceScope.cancel()
         releaseWakeLock()
         stopSelf(startId)
@@ -154,6 +158,7 @@ class DataSyncService : Service() {
 
     override fun onDestroy() {
         pollingJob?.cancel()
+        shortEngineScheduler.stop()
         serviceScope.cancel()
         releaseWakeLock()
         super.onDestroy()

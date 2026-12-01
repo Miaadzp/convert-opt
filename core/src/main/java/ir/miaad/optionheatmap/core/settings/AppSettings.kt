@@ -18,7 +18,14 @@ data class AppSettings(
     val soundEnabled: Boolean = true,
     val vibrationEnabled: Boolean = true,
     val monitoringEnabled: Boolean = true,
-    val feedbackMasterEnabled: Boolean = true
+    val feedbackMasterEnabled: Boolean = true,
+    val flowRefreshSeconds: Int = 10,
+    val smartRefreshSeconds: Int = 15
 ) {
+    fun validateShortRefreshSettings() {
+        require(flowRefreshSeconds in 5..120) { "فاصله جریان سفارش باید بین 5 تا 120 ثانیه باشد" }
+        require(smartRefreshSeconds in 10..120) { "فاصله پول هوشمند باید بین 10 تا 120 ثانیه باشد" }
+    }
+
     fun toAlertConfig() = AlertConfig(dropShortPct, dropPeakPct, volumeMultiple, cooldownMs)
 }

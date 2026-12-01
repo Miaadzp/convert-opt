@@ -36,6 +36,8 @@ object SettingsRepository {
     private val vibrationKey = booleanPreferencesKey("alert_vibration_enabled")
     private val monitoringKey = booleanPreferencesKey("monitoring_enabled")
     private val feedbackMasterKey = booleanPreferencesKey("feedback_master_enabled")
+    private val flowRefreshKey = intPreferencesKey("flow_refresh_seconds")
+    private val smartRefreshKey = intPreferencesKey("smart_refresh_seconds")
 
     fun initialize(context: Context) {
         if (store == null) synchronized(this) {
@@ -54,11 +56,13 @@ object SettingsRepository {
                     p[notificationsKey] ?: true, p[queueBuyKey] ?: true,
                     p[queueSellKey] ?: true, p[queueGoneKey] ?: true, p[volumeSpikeKey] ?: true,
                     p[soundKey] ?: true, p[vibrationKey] ?: true,
-                    p[monitoringKey] ?: true, p[feedbackMasterKey] ?: true
+                    p[monitoringKey] ?: true, p[feedbackMasterKey] ?: true,
+                    p[flowRefreshKey] ?: 10, p[smartRefreshKey] ?: 15
                 )
             }
 
     suspend fun save(value: AppSettings) {
+        value.validateShortRefreshSettings()
         requireNotNull(store) { "Initialize SettingsRepository first" }.edit { p ->
             p[shortKey] = value.dropShortPct.coerceIn(1.0, 50.0)
             p[peakKey] = value.dropPeakPct.coerceIn(1.0, 100.0)
@@ -76,6 +80,8 @@ object SettingsRepository {
             p[vibrationKey] = value.vibrationEnabled
             p[monitoringKey] = value.monitoringEnabled
             p[feedbackMasterKey] = value.feedbackMasterEnabled
+            p[flowRefreshKey] = value.flowRefreshSeconds
+            p[smartRefreshKey] = value.smartRefreshSeconds
         }
     }
 }

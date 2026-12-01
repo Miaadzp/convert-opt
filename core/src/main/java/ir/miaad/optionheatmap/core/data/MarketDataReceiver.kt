@@ -1,5 +1,6 @@
 package ir.miaad.optionheatmap.core.data
 
+import ir.miaad.optionheatmap.core.data.MarketDataRequestCoordinator
 import ir.miaad.optionheatmap.core.monitor.BestLimit1
 import ir.miaad.optionheatmap.core.monitor.BestLimits5
 import ir.miaad.optionheatmap.core.monitor.DayLimits
@@ -74,7 +75,7 @@ class MarketDataReceiver(private val repository: InstrumentRepository = Instrume
         var value: T? = null
         var failure: Throwable? = null
         try {
-            value = block()
+            value = MarketDataRequestCoordinator.execute(path) { block() }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {

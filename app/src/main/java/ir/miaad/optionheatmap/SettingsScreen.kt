@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
@@ -20,6 +21,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.sp
 import ir.miaad.optionheatmap.core.notifications.AlertNotificationStatus
 import ir.miaad.optionheatmap.core.settings.AppSettings
@@ -36,6 +39,20 @@ fun SettingsScreen(
 ) {
     var tab by remember { mutableIntStateOf(0) }
     var draft by remember(settings) { mutableStateOf(settings) }
+    var flowRefreshText by remember(settings.flowRefreshSeconds) { mutableStateOf(settings.flowRefreshSeconds.toString()) }
+    var smartRefreshText by remember(settings.smartRefreshSeconds) { mutableStateOf(settings.smartRefreshSeconds.toString()) }
+    val flowRefreshValue = flowRefreshText.toEnglishDigits().toIntOrNull()
+    val smartRefreshValue = smartRefreshText.toEnglishDigits().toIntOrNull()
+    val flowRefreshError = when {
+        flowRefreshValue == null -> "عدد صحیح وارد کنید"
+        flowRefreshValue !in 5..120 -> "مقدار مجاز: 5 تا 120 ثانیه"
+        else -> null
+    }
+    val smartRefreshError = when {
+        smartRefreshValue == null -> "عدد صحیح وارد کنید"
+        smartRefreshValue !in 10..120 -> "مقدار مجاز: 10 تا 120 ثانیه"
+        else -> null
+    }
     val labels = listOf("هشدارها", "اعلانات", "نمایش", "داده‌ها")
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -86,10 +103,42 @@ fun SettingsScreen(
                 }
                 Text("سقف نمایش همیشه ۵ هشدار است.", fontSize = 11.sp)
             }
-            else -> Text("تنظیمات داده‌ها در توسعه‌های آینده اضافه می‌شوند.")
+            else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("فاصله اجرای مستقل موتورهای کوتاه", fontSize = 12.sp)
+                OutlinedTextField(
+                    value = flowRefreshText,
+                    onValueChange = { flowRefreshText = it.filter(Char::isDigit) },
+                    label = { Text("جریان سفارش (ثانیه)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    isError = flowRefreshError != null,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                flowRefreshError?.let { Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.error, fontSize = 10.sp) }
+                OutlinedTextField(
+                    value = smartRefreshText,
+                    onValueChange = { smartRefreshText = it.filter(Char::isDigit) },
+                    label = { Text("پول هوشمند (ثانیه)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    isError = smartRefreshError != null,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                smartRefreshError?.let { Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.error, fontSize = 10.sp) }
+                Text("جریان سفارش: پیش‌فرض 10، محدوده 5 تا 120", fontSize = 10.sp)
+                Text("پول هوشمند: پیش‌فرض 15، محدوده 10 تا 120", fontSize = 10.sp)
+            }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            Button(onClick = { onSave(draft) }) { Text("ذخیره") }
+            Button(
+                enabled = flowRefreshError == null && smartRefreshError == null,
+                onClick = {
+                    onSave(draft.copy(
+                        flowRefreshSeconds = requireNotNull(flowRefreshValue),
+                        smartRefreshSeconds = requireNotNull(smartRefreshValue)
+                    ))
+                }
+            ) { Text("ذخیره") }
         }
     }
 }
@@ -112,3 +161,12 @@ private fun SettingSlider(title: String, valueText: String, value: Float, range:
         Slider(value = value.coerceIn(range), onValueChange = onChange, valueRange = range, steps = steps)
     }
 }
+
+
+private fun String.toEnglishDigits(): String = map { char ->
+    when (char) {
+        in '۰'..'۹' -> '0' + (char - '۰')
+        in '٠'..'٩' -> '0' + (char - '٠')
+        else -> char
+    }
+}.joinToString("")

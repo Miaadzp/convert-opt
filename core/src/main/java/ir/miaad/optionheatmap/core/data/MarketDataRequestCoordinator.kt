@@ -1,0 +1,41 @@
+package ir.miaad.optionheatmap.core.data
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/**
+ * Shares only requests that are in flight at the same time.
+ * Completed values are removed immediately; a later cycle always performs a fresh request.
+ */
+object MarketDataRequestCoordinator {
+    private val mutex = Mutex()
+    private val inFlight = mutableMapOf<String, CompletableDeferred<Any>>()
+
+    @Suppress("UNCHECKED_CAST")
+    suspend fun <T : Any> execute(key: String, request: suspend () -> T): T {
+        val (deferred, owner) = mutex.withLock {
+            val current = inFlight[key]
+            if (current != null) {
+                current to false
+            } else {
+                CompletableDeferred<Any>().also { inFlight[key] = it } to true
+            }
+        }
+
+        if (!owner) return deferred.await() as T
+
+        try {
+            val value = request()
+            deferred.complete(value)
+            return value
+        } catch (error: Throwable) {
+            deferred.completeExceptionally(error)
+            throw error
+        } finally {
+            mutex.withLock {
+                if (inFlight[key] === deferred) inFlight.remove(key)
+            }
+        }
+    }
+}

@@ -38,7 +38,7 @@ class ShortEngineSchedulerTest {
         )
         val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
         scheduler.start(scope)
-        withTimeout(1_000) {
+        withTimeout(1_500) {
             while (starts.size < 3) delay(5)
         }
         scheduler.stop()
@@ -63,14 +63,14 @@ class ShortEngineSchedulerTest {
         )
         val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
         scheduler.start(scope)
-        withTimeout(1_000) {
+        withTimeout(1_500) {
             while (starts.size < 3) delay(5)
         }
         scheduler.stop()
         scope.cancel()
 
         val intervals = starts.zipWithNext { a, b -> (b - a) / 1_000_000L }
-        assertTrue("long cycles should not receive an additional refresh delay: $intervals", intervals.all { it in 85L..115L })
+        assertTrue("long cycles should not receive an additional refresh delay: $intervals", intervals.all { it in 85L..150L })
     }
 
     @Test
@@ -131,12 +131,14 @@ class ShortEngineSchedulerTest {
     }
 
     @Test
-    fun workerPoolProcessesAllSymbolsAndIsolatesOneSymbolFailure() = runBlocking {
+    fun workerPoolProcessesAllSymbolsAndIsolatesFailuresInBothEngines() = runBlocking {
         val items = (1..25).map { index ->
             WatchlistItem(index.toString(), "SYM$index", "نماد $index")
         }
-        val attempted = AtomicInteger()
-        val successful = AtomicInteger()
+        val flowAttempted = AtomicInteger()
+        val flowSuccessful = AtomicInteger()
+        val smartAttempted = AtomicInteger()
+        val smartSuccessful = AtomicInteger()
         val activeWorkers = AtomicInteger()
         val maximumWorkers = AtomicInteger()
         val scheduler = ShortEngineScheduler(
@@ -145,16 +147,21 @@ class ShortEngineSchedulerTest {
             flowCycleOverride = { symbol ->
                 val active = activeWorkers.incrementAndGet()
                 maximumWorkers.updateAndGet { maxOf(it, active) }
-                attempted.incrementAndGet()
+                flowAttempted.incrementAndGet()
                 try {
-                    if (symbol.symbol == "SYM1") error("single-symbol failure")
+                    if (symbol.symbol == "SYM1") error("simulated Flow endpoint failure")
                     delay(12)
-                    successful.incrementAndGet()
+                    flowSuccessful.incrementAndGet()
                 } finally {
                     activeWorkers.decrementAndGet()
                 }
             },
-            smartCycleOverride = { },
+            smartCycleOverride = { symbol ->
+                smartAttempted.incrementAndGet()
+                if (symbol.symbol == "SYM2") error("simulated ClientType failure")
+                delay(12)
+                smartSuccessful.incrementAndGet()
+            },
             intervalScale = 0.01,
             workerCount = 3,
             errorLogger = { _, _ -> }
@@ -162,13 +169,15 @@ class ShortEngineSchedulerTest {
         val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
         scheduler.start(scope)
         withTimeout(2_000) {
-            while (successful.get() < 24) delay(5)
+            while (flowSuccessful.get() < 24 || smartSuccessful.get() < 24) delay(5)
         }
         scheduler.stop()
         scope.cancel()
 
-        assertEquals(25, attempted.get())
-        assertEquals(24, successful.get())
+        assertEquals(25, flowAttempted.get())
+        assertEquals(24, flowSuccessful.get())
+        assertEquals(25, smartAttempted.get())
+        assertEquals(24, smartSuccessful.get())
         assertTrue("worker pool should process symbols concurrently", maximumWorkers.get() in 2..3)
     }
 

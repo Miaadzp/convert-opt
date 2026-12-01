@@ -1,8 +1,10 @@
 package ir.miaad.optionheatmap.core.data
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * Shares only requests that are in flight at the same time.
@@ -33,8 +35,10 @@ object MarketDataRequestCoordinator {
             deferred.completeExceptionally(error)
             throw error
         } finally {
-            mutex.withLock {
-                if (inFlight[key] === deferred) inFlight.remove(key)
+            withContext(NonCancellable) {
+                mutex.withLock {
+                    if (inFlight[key] === deferred) inFlight.remove(key)
+                }
             }
         }
     }

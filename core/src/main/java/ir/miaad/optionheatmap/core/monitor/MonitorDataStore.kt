@@ -100,11 +100,6 @@ object MonitorDataStore {
                 DiagnosticLog.i(TAG, "REFRESH_SKIPPED reason=master_monitor_off")
                 return@withLock
             }
-            if (!WorkCalendarRepository.isMarketWindowOpen()) {
-                DiagnosticLog.i(TAG, "REFRESH_SKIPPED reason=outside_market_window")
-                return@withLock
-            }
-
             val cycleId = UUID.randomUUID().toString()
             val cycleStartedAt = System.currentTimeMillis()
             val activeItems = WatchlistRepository.items.value.filter { it.enabled }
@@ -169,13 +164,30 @@ object MonitorDataStore {
         state.priceHealth = attempt.price.toHealth(state.priceHealth.lastSuccessMs)
         state.bestHealth = attempt.best.toHealth(state.bestHealth.lastSuccessMs)
 
+        // Apply each successfully parsed endpoint independently. A failure in one
+        // endpoint must not discard valid price or order-book data from its siblings.
+        if (attempt.info.success && attempt.limitsData != null) state.limits = attempt.limitsData
+        if (attempt.price.success && attempt.priceData != null) state.price = attempt.priceData
+        if (attempt.best.success && attempt.bestData != null) {
+            state.best = attempt.bestData
+            state.bestLimits5 = attempt.bestLimits5Data
+        }
+
+        DiagnosticLog.i(
+            TAG,
+            "ENDPOINT_APPLY cycle_id=$cycleId symbol=${state.symbol} " +
+                "infoApplied=${attempt.info.success && attempt.limitsData != null} " +
+                "priceApplied=${attempt.price.success && attempt.priceData != null} " +
+                "bestApplied=${attempt.best.success && attempt.bestData != null} complete=${attempt.complete}"
+        )
+
         if (!attempt.complete) {
             logAttemptFailure(state.symbol, "GetInstrumentInfo", attempt.info)
             logAttemptFailure(state.symbol, "ClosingPriceInfo", attempt.price)
             logAttemptFailure(state.symbol, "BestLimits", attempt.best)
             DiagnosticLog.w(
                 TAG,
-                "SNAPSHOT_INCOMPLETE cycle_id=$cycleId symbol=${state.symbol} insCode=$insCode; prior complete snapshot retained without mixing"
+                "SNAPSHOT_PARTIAL cycle_id=$cycleId symbol=${state.symbol} insCode=$insCode; valid endpoint data published, queue analysis skipped"
             )
             return
         }
@@ -185,14 +197,17 @@ object MonitorDataStore {
             return
         }
 
+        // Outside the exchange session, endpoint values may still be useful for display,
+        // but queue analysis and alerts must not be generated from a closed-market book.
+        if (!WorkCalendarRepository.isMarketWindowOpen()) {
+            DiagnosticLog.i(TAG, "ANALYSIS_SKIPPED cycle_id=$cycleId symbol=${state.symbol} reason=outside_market_window")
+            return
+        }
+
         val now = attempt.cycleFinishedAtMs
         val limits = requireNotNull(attempt.limitsData)
         val price = requireNotNull(attempt.priceData)
         val best = requireNotNull(attempt.bestData)
-        state.limits = limits
-        state.price = price
-        state.best = best
-        state.bestLimits5 = attempt.bestLimits5Data
 
         val tehran = ZonedDateTime.now(ZoneId.of("Asia/Tehran"))
         val input = MonitorInput(

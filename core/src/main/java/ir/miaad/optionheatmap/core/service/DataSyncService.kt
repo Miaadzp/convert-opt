@@ -38,6 +38,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 class DataSyncService : Service() {
     private val serviceScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+    private val cleanupScope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
     private var wakeLock: PowerManager.WakeLock? = null
     private var pollingJob: Job? = null
     private var monitoringWatcherJob: Job? = null
@@ -223,7 +224,7 @@ class DataSyncService : Service() {
             // Cleanup is never owned by the polling/watcher coroutine. Replacing a
             // failed or superseded cleanup leaves a fresh owner able to finish teardown.
             cleanupJob?.cancel()
-            cleanupJob = serviceScope.launch {
+            cleanupJob = cleanupScope.launch {
                 stopMonitoring(reason, startId, expectedRevision)
             }
         }
@@ -399,6 +400,7 @@ class DataSyncService : Service() {
         stopForeground(STOP_FOREGROUND_REMOVE)
         getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
         serviceScope.cancel()
+        cleanupScope.cancel()
         releaseWakeLock()
         val restartAfterStop = synchronized(lifecycleLock) {
             serviceInstanceActive = false

@@ -286,6 +286,7 @@ class DataSyncService : Service() {
             serviceStopping = false
             restartRequestedAfterStop = false
         }
+        notificationCommandRevision = SettingsRepository.readMonitoringCommandRevision()
         runCatching { SettingsRepository.markMonitoringServiceStarted() }
             .onFailure { DiagnosticLog.e("OH-DataSync", "Could not persist resumed service state", it) }
         ConnectionRecoveryController.start(this, serviceScope) { status ->
@@ -393,6 +394,9 @@ class DataSyncService : Service() {
     }
 
     override fun onDestroy() {
+        // Close the start window before cancelling scopes. A concurrent Start either
+        // observes this state and queues a restart, or observes the inactive state below.
+        synchronized(lifecycleLock) { serviceStopping = true }
         pollingJob?.cancel()
         monitoringWatcherJob?.cancel()
         shortEngineScheduler.stop()

@@ -23,6 +23,7 @@ import ir.miaad.optionheatmap.core.network.ConnectionRecoveryStatus
 import ir.miaad.optionheatmap.core.data.WatchlistRepository
 import ir.miaad.optionheatmap.core.settings.SettingsRepository
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -43,10 +44,21 @@ class DataSyncService : Service() {
     private var pollingJob: Job? = null
     private var monitoringWatcherJob: Job? = null
     private var cleanupJob: Job? = null
+    // All three fields below are owned by lifecycleLock. The pending slot coalesces
+    // repeated Stops without allowing a request to disappear behind an active owner.
+    private var cleanupOwnerActive = false
+    private var cleanupFinalizing = false
+    private var pendingStopRequest: StopRequest? = null
     @Volatile private var androidTimeoutReached = false
     private var notificationCommandRevision = -1L
     private val timeoutFinalizerScope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
     private val shortEngineScheduler = ShortEngineScheduler()
+
+    private data class StopRequest(
+        val reason: String,
+        val startId: Int?,
+        val expectedRevision: Long?
+    )
 
     companion object {
         const val CHANNEL_ID = "data_sync_channel"
@@ -218,82 +230,188 @@ class DataSyncService : Service() {
     }
 
     private fun scheduleStopMonitoring(reason: String, startId: Int?, expectedRevision: Long?) {
+        var ownerToStart: Job? = null
         synchronized(lifecycleLock) {
             if (!serviceInstanceActive || androidTimeoutReached) return
             serviceStopping = true
-            // A single independent cleanup owner serializes duplicate Stop commands.
-            // It reads the latest persisted intent before finalizing, so a newer Start
-            // can still supersede it without cancelling the cleanup coroutine itself.
-            if (cleanupJob?.isActive != true) {
-                cleanupJob = cleanupScope.launch {
-                    stopMonitoring(reason, startId, expectedRevision)
+
+            // A one-slot pending handoff is sufficient: the persisted command revision
+            // and monitoringRequested value are authoritative, so repeated Stops can
+            // be coalesced without retaining an unbounded queue.
+            pendingStopRequest = StopRequest(reason, startId, expectedRevision)
+
+            if (!cleanupOwnerActive && !cleanupFinalizing) {
+                cleanupOwnerActive = true
+                ownerToStart = cleanupScope.launch(start = CoroutineStart.LAZY) {
+                    drainPendingStopRequests()
+                }
+                cleanupJob = ownerToStart
+            }
+        }
+        // LAZY launch makes ownership visible under lifecycleLock before the owner runs.
+        ownerToStart?.start()
+    }
+
+    /**
+     * The sole cleanup owner drains Stop requests until it can atomically release
+     * ownership. A Stop arriving before that release fills pendingStopRequest; a Stop
+     * arriving after release creates the next owner. There is no discarded-owner gap.
+     */
+    private suspend fun drainPendingStopRequests() {
+        try {
+            while (!androidTimeoutReached) {
+                val request = synchronized(lifecycleLock) {
+                    pendingStopRequest.also { pendingStopRequest = null }
+                }
+
+                if (request == null) {
+                    var resumeForNewStart = false
+                    var released = false
+                    synchronized(lifecycleLock) {
+                        when {
+                            pendingStopRequest != null -> Unit
+                            restartRequestedAfterStop -> {
+                                restartRequestedAfterStop = false
+                                resumeForNewStart = true
+                            }
+                            else -> {
+                                cleanupOwnerActive = false
+                                cleanupJob = null
+                                serviceStopping = false
+                                released = true
+                            }
+                        }
+                    }
+                    if (resumeForNewStart) {
+                        resumeAfterSupersededStop()
+                        continue
+                    }
+                    if (released) return
+                    continue
+                }
+
+                val shouldFinalize = try {
+                    performStopAttempt(request)
+                } catch (error: Exception) {
+                    DiagnosticLog.e("OH-DataSync", "Monitoring cleanup attempt failed; checking pending Stop handoff", error)
+                    // Match the existing fail-closed stop behavior if cleanup itself
+                    // fails. Pending requests and a concurrent newer Start are checked
+                    // again before the final destructive step.
+                    true
+                }
+
+                if (!shouldFinalize || androidTimeoutReached) {
+                    if (!androidTimeoutReached) resumeAfterSupersededStop()
+                    continue
+                }
+
+                // Re-read the latest persisted intent/revision immediately before
+                // finalization. The conditional DataStore edit is the linearization
+                // point against a concurrent Start/Stop command.
+                var latest = SettingsRepository.settings.first()
+                if (latest.monitoringRequested) {
+                    resumeAfterSupersededStop()
+                    continue
+                }
+                var latestRevision = SettingsRepository.readMonitoringCommandRevision()
+                var committed = SettingsRepository.finishMonitoringUserStop(
+                    request.reason,
+                    latestRevision
+                )
+                if (!committed) {
+                    latest = SettingsRepository.settings.first()
+                    if (latest.monitoringRequested) {
+                        resumeAfterSupersededStop()
+                        continue
+                    }
+                    latestRevision = SettingsRepository.readMonitoringCommandRevision()
+                    committed = SettingsRepository.finishMonitoringUserStop(
+                        request.reason,
+                        latestRevision
+                    )
+                    if (!committed) {
+                        // A command changed while committing. Re-enter the loop and
+                        // re-read the authoritative intent rather than stopping stale.
+                        continue
+                    }
+                }
+
+                var mustDrainPending = false
+                var mustResume = false
+                var mayFinalize = false
+                synchronized(lifecycleLock) {
+                    when {
+                        pendingStopRequest != null -> mustDrainPending = true
+                        restartRequestedAfterStop -> {
+                            restartRequestedAfterStop = false
+                            mustResume = true
+                        }
+                        else -> {
+                            cleanupOwnerActive = false
+                            cleanupJob = null
+                            cleanupFinalizing = true
+                            mayFinalize = true
+                        }
+                    }
+                }
+
+                when {
+                    mustDrainPending -> continue
+                    mustResume -> {
+                        resumeAfterSupersededStop()
+                        continue
+                    }
+                    mayFinalize -> {
+                        finalizeUserStop()
+                        return
+                    }
+                }
+            }
+        } finally {
+            // Timeout may cancel this owner at any suspension point. It owns final
+            // service teardown independently; only release bookkeeping here.
+            if (androidTimeoutReached) {
+                synchronized(lifecycleLock) {
+                    cleanupOwnerActive = false
+                    cleanupJob = null
+                    pendingStopRequest = null
                 }
             }
         }
     }
 
-    private suspend fun stopMonitoring(reason: String, startId: Int?, expectedRevision: Long?) {
-        var shouldFinalize = false
-        try {
-            pollingJob?.cancel()
-            pollingJob = null
-            monitoringWatcherJob?.cancel()
-            monitoringWatcherJob = null
-            shortEngineScheduler.stop()
-            // The SettingsRepository transaction below owns retry-state clearing and
-            // checks the latest user command. Controller shutdown itself does not erase it.
-            ConnectionRecoveryController.stop(clearPersistedState = false)
+    /**
+     * Stops active work, then reports whether the latest persisted user intent still
+     * authorizes stopping. It never performs stopSelf or relinquishes owner ownership.
+     */
+    private suspend fun performStopAttempt(request: StopRequest): Boolean {
+        pollingJob?.cancel()
+        pollingJob = null
+        monitoringWatcherJob?.cancel()
+        monitoringWatcherJob = null
+        shortEngineScheduler.stop()
+        // The SettingsRepository transaction below owns retry-state clearing and
+        // checks the latest user command. Controller shutdown itself does not erase it.
+        ConnectionRecoveryController.stop(clearPersistedState = false)
 
-            if (androidTimeoutReached) return
+        if (androidTimeoutReached) return false
 
-            var settings = SettingsRepository.settings.first()
-            if (settings.monitoringRequested) {
-                resumeAfterSupersededStop()
-                return
-            }
+        while (!androidTimeoutReached) {
+            val settings = SettingsRepository.settings.first()
+            if (settings.monitoringRequested) return false
 
-            var revision = expectedRevision ?: SettingsRepository.readMonitoringCommandRevision()
-            var stopped = SettingsRepository.finishMonitoringUserStop(reason, revision)
-            if (!stopped) {
-                settings = SettingsRepository.settings.first()
-                if (settings.monitoringRequested) {
-                    resumeAfterSupersededStop()
-                    return
-                }
-                revision = SettingsRepository.readMonitoringCommandRevision()
-                stopped = SettingsRepository.finishMonitoringUserStop(reason, revision)
+            val revision = SettingsRepository.readMonitoringCommandRevision()
+            if (SettingsRepository.finishMonitoringUserStop(request.reason, revision)) {
+                return true
             }
-            if (!stopped && !androidTimeoutReached) {
-                DiagnosticLog.w("OH-DataSync", "Stop command changed during cleanup; finishing service teardown and honoring any queued restart")
-            }
-            shouldFinalize = true
-        } catch (error: Exception) {
-            DiagnosticLog.e("OH-DataSync", "Monitoring cleanup failed; forcing service teardown", error)
-            shouldFinalize = true
-        } finally {
-            if (shouldFinalize && !androidTimeoutReached) {
-                try {
-                    runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
-                        .onFailure { DiagnosticLog.e("OH-DataSync", "Could not stop foreground notification during cleanup", it) }
-                    runCatching { getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID) }
-                        .onFailure { DiagnosticLog.e("OH-DataSync", "Could not remove notification during cleanup", it) }
-                    runCatching { releaseWakeLock() }
-                        .onFailure { DiagnosticLog.e("OH-DataSync", "Could not release WakeLock during cleanup", it) }
-                } finally {
-                    // Unconditional stop is intentional: a newer Start is queued under
-                    // lifecycleLock and restarted from onDestroy, never lost to startId.
-                    stopSelf()
-                }
-            }
+            // Revision changed during the conditional edit. Loop and inspect the new
+            // intent; a newer Start causes a resume, while a newer Stop is honored.
         }
+        return false
     }
 
     private suspend fun resumeAfterSupersededStop() {
         if (androidTimeoutReached) return
-        synchronized(lifecycleLock) {
-            serviceStopping = false
-            restartRequestedAfterStop = false
-        }
         notificationCommandRevision = SettingsRepository.readMonitoringCommandRevision()
         runCatching { SettingsRepository.markMonitoringServiceStarted() }
             .onFailure { DiagnosticLog.e("OH-DataSync", "Could not persist resumed service state", it) }
@@ -301,6 +419,23 @@ class DataSyncService : Service() {
             updateNotification(status.notificationText())
         }
         startPolling()
+        // Do not change cleanupOwnerActive/serviceStopping here. The owner performs
+        // the atomic pending-request check and ownership handoff after this returns.
+    }
+
+    private fun finalizeUserStop() {
+        try {
+            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+                .onFailure { DiagnosticLog.e("OH-DataSync", "Could not stop foreground notification during cleanup", it) }
+            runCatching { getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID) }
+                .onFailure { DiagnosticLog.e("OH-DataSync", "Could not remove notification during cleanup", it) }
+            runCatching { releaseWakeLock() }
+                .onFailure { DiagnosticLog.e("OH-DataSync", "Could not release WakeLock during cleanup", it) }
+        } finally {
+            // A newer Start after the finalization decision is queued by requestStart
+            // under lifecycleLock and restarted from onDestroy.
+            stopSelf()
+        }
     }
 
     private fun buildNotification(content: String, includeStopAction: Boolean = notificationCommandRevision >= 0L): Notification {
@@ -354,7 +489,10 @@ class DataSyncService : Service() {
     // Android 15+ invokes this after the dataSync foreground-service time quota.
     override fun onTimeout(startId: Int, fgsType: Int) {
         androidTimeoutReached = true
-        synchronized(lifecycleLock) { serviceStopping = true }
+        synchronized(lifecycleLock) {
+            serviceStopping = true
+            pendingStopRequest = null
+        }
 
         // Timeout is an independent finalizer, even if a user-stop cleanup already
         // owns teardown. All cleanup is inside this independent scope so an earlier
@@ -417,8 +555,12 @@ class DataSyncService : Service() {
         val restartAfterStop = synchronized(lifecycleLock) {
             serviceInstanceActive = false
             serviceStopping = false
-            startRequestPending = restartRequestedAfterStop
-            restartRequestedAfterStop.also { restartRequestedAfterStop = false }
+            cleanupOwnerActive = false
+            cleanupFinalizing = false
+            cleanupJob = null
+            pendingStopRequest = null
+            startRequestPending = restartRequestedAfterStop && !androidTimeoutReached
+            (restartRequestedAfterStop && !androidTimeoutReached).also { restartRequestedAfterStop = false }
         }
         super.onDestroy()
         if (restartAfterStop) {

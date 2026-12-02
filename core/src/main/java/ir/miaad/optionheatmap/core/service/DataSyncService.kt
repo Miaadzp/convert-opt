@@ -22,6 +22,7 @@ import ir.miaad.optionheatmap.core.network.ConnectionRecoveryPhase
 import ir.miaad.optionheatmap.core.network.ConnectionRecoveryStatus
 import ir.miaad.optionheatmap.core.data.WatchlistRepository
 import ir.miaad.optionheatmap.core.settings.SettingsRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -73,12 +74,15 @@ class DataSyncService : Service() {
         private var serviceInstanceActive = false
         private var serviceStopping = false
         private var restartRequestedAfterStop = false
+        // In-process ordering fence for Start requests racing validated notification Stops.
+        private var lifecycleCommandGeneration = 0L
 
         fun requestStart(context: Context) {
             val appContext = context.applicationContext
             var shouldStart = false
             var shouldRefresh = false
             synchronized(lifecycleLock) {
+                lifecycleCommandGeneration += 1L
                 when {
                     serviceInstanceActive && serviceStopping -> restartRequestedAfterStop = true
                     serviceInstanceActive -> shouldRefresh = true
@@ -147,11 +151,12 @@ class DataSyncService : Service() {
         if (intent?.action == ACTION_STOP) {
             val expectedRevision = intent.getLongExtra(EXTRA_COMMAND_REVISION, -1L)
             val forceDisable = intent.getBooleanExtra(EXTRA_FORCE_DISABLE, false)
+            val generationAtStopArrival = synchronized(lifecycleLock) { lifecycleCommandGeneration }
             if (forceDisable && expectedRevision >= 0L) {
                 serviceScope.launch {
                     val acceptedRevision = SettingsRepository.requestMonitoringStop(expectedRevision)
                     if (acceptedRevision != null) {
-                        scheduleStopMonitoring("USER_STOP", startId, acceptedRevision)
+                        scheduleStopMonitoring("USER_STOP", startId, acceptedRevision, generationAtStopArrival)
                     }
                 }
             }
@@ -229,15 +234,58 @@ class DataSyncService : Service() {
         scheduleStopMonitoring("USER_DISABLED", startId = null, expectedRevision = null)
     }
 
-    private fun scheduleStopMonitoring(reason: String, startId: Int?, expectedRevision: Long?) {
+    private fun scheduleStopMonitoring(
+        reason: String,
+        startId: Int?,
+        expectedRevision: Long?,
+        expectedLifecycleGeneration: Long? = null
+    ) {
+        if (expectedRevision != null) {
+            // Validate the accepted notification Stop against the latest durable command.
+            // The generation fence closes the read-to-lock race with requestStart().
+            val generation = expectedLifecycleGeneration
+                ?: synchronized(lifecycleLock) { lifecycleCommandGeneration }
+            cleanupScope.launch {
+                val latestRevision = try {
+                    SettingsRepository.readMonitoringCommandRevision()
+                } catch (error: Exception) {
+                    DiagnosticLog.e("OH-DataSync", "Could not validate notification Stop revision", error)
+                    // Fail closed on persistence failure. The cleanup owner will take its
+                    // explicit DataStore-failure path and release foreground resources.
+                    enqueueStopMonitoring(reason, startId, expectedRevision, generation)
+                    return@launch
+                }
+                if (latestRevision != expectedRevision) return@launch
+                enqueueStopMonitoring(reason, startId, expectedRevision, generation)
+            }
+        } else {
+            enqueueStopMonitoring(reason, startId, null, null)
+        }
+    }
+
+    private fun enqueueStopMonitoring(
+        reason: String,
+        startId: Int?,
+        expectedRevision: Long?,
+        expectedLifecycleGeneration: Long?
+    ) {
         var ownerToStart: Job? = null
         synchronized(lifecycleLock) {
             if (!serviceInstanceActive || androidTimeoutReached) return
+            if (expectedLifecycleGeneration != null &&
+                lifecycleCommandGeneration != expectedLifecycleGeneration
+            ) {
+                // A Start arrived after this Stop was accepted; never let the older
+                // notification command consume its restart request.
+                return
+            }
+            if (expectedRevision != null) {
+                // This notification Stop is still the latest persisted command.
+                // It supersedes any older Start queued for onDestroy, including while
+                // cleanupFinalizing is true.
+                restartRequestedAfterStop = false
+            }
             serviceStopping = true
-
-            // A one-slot pending handoff is sufficient: the persisted command revision
-            // and monitoringRequested value are authoritative, so repeated Stops can
-            // be coalesced without retaining an unbounded queue.
             pendingStopRequest = StopRequest(reason, startId, expectedRevision)
 
             if (!cleanupOwnerActive && !cleanupFinalizing) {
@@ -248,7 +296,6 @@ class DataSyncService : Service() {
                 cleanupJob = ownerToStart
             }
         }
-        // LAZY launch makes ownership visible under lifecycleLock before the owner runs.
         ownerToStart?.start()
     }
 
@@ -374,16 +421,47 @@ class DataSyncService : Service() {
                     mayFinalize -> return
                 }
             }
+        } catch (cancelled: CancellationException) {
+            // Preserve cancellation semantics, but never strand lifecycle ownership.
+            // Android timeout has its own independent finalizer and must remain sole owner.
+            if (!androidTimeoutReached) {
+                failSafeFinalizeCleanup("Cleanup coroutine cancelled", cancelled)
+            }
+            throw cancelled
+        } catch (error: Throwable) {
+            if (!androidTimeoutReached) {
+                failSafeFinalizeCleanup("Unexpected cleanup failure; forcing service teardown", error)
+            }
+            // Ordinary DataStore/cleanup failures are fail-closed: leave the persisted
+            // user intent untouched, release foreground resources, and let a queued
+            // newer Start be consumed by onDestroy.
         } finally {
-            // Timeout may cancel this owner at any suspension point. It owns final
-            // service teardown independently; only release bookkeeping here.
-            if (androidTimeoutReached) {
-                synchronized(lifecycleLock) {
+            synchronized(lifecycleLock) {
+                if (androidTimeoutReached) {
+                    cleanupOwnerActive = false
+                    cleanupJob = null
+                    pendingStopRequest = null
+                } else if (cleanupFinalizing) {
                     cleanupOwnerActive = false
                     cleanupJob = null
                     pendingStopRequest = null
                 }
             }
+        }
+    }
+
+    private fun failSafeFinalizeCleanup(message: String, cause: Throwable) {
+        DiagnosticLog.e("OH-DataSync", message, cause)
+        synchronized(lifecycleLock) {
+            if (androidTimeoutReached) return
+            // DataStore may be unreadable: do not guess the latest revision and do not
+            // overwrite monitoringRequested. Stop the incomplete service safely.
+            // restartRequestedAfterStop is deliberately preserved for a newer Start.
+            pendingStopRequest = null
+            cleanupFinalizing = true
+            cleanupOwnerActive = false
+            cleanupJob = null
+            finalizeUserStop()
         }
     }
 

@@ -376,6 +376,7 @@
 - attempt، nextAttemptAt و پرچم عدم دسترسی TSETMC در Preferences DataStore ذخیره و در START_STICKY بازیابی می‌شوند.
 - اعلان‌ها از همان Channel و ID موجود استفاده می‌کنند. onTimeout و onDestroy callback شبکه/Jobها را آزاد و اعلان فعال را حذف می‌کنند؛ onTimeout وضعیت Retry ذخیره‌شده را پاک نمی‌کند.
 - یک collector مستقل روی `monitoringEnabled` اضافه شد تا اگر مالک هنگام قطعی شبکه رصد را خاموش کرد، سرویس و Retry متوقف و وضعیت Retry پاک شود؛ polling مسدودشده پشت gate منتظر بازیابی بی‌نهایت نمی‌ماند.
+- درخواست‌هایی که هنگام قطعی پشت gate منتظرند، با خاموش‌شدن رصد به‌صورت CancellationException لغو می‌شوند؛ خاموش‌کردن رصد باعث آزادشدن ناخواسته آن‌ها و ارسال درخواست جدید نمی‌شود.
 
 ### فایل‌های تغییرکرده
 - `core/src/main/java/ir/miaad/optionheatmap/core/network/ConnectionRecoveryController.kt` (جدید)

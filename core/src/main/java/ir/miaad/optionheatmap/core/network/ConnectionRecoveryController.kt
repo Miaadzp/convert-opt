@@ -79,11 +79,14 @@ object ConnectionRecoveryController {
     }
 
     suspend fun awaitRequestPermission() {
+        // Calls made outside an active monitoring service keep the existing direct API behavior.
         if (!running) return
         mutableStatus.first {
             it.phase == ConnectionRecoveryPhase.CONNECTED ||
                 it.phase == ConnectionRecoveryPhase.RECOVERED || !running
         }
+        // Do not release requests that were waiting behind the gate after the owner stopped monitoring.
+        if (!running) throw CancellationException("Connection recovery stopped")
     }
 
     fun onTsetmcHttpResponse(httpCode: Int) {

@@ -95,6 +95,34 @@ class FlowTablePresentationTest {
         assertEquals(SignalTone.NEUTRAL, shortSignalTone(OrderFlowRowType.SMART_MONEY_SHORT, 1.99))
     }
 
+    @Test fun combinedModeKeepsEmptyTimeframeCellsNeutralRegardlessOfOtherRowSignal() {
+        val rows = project(OrderFlowViewMode.SHORT_AND_MID).take(4)
+
+        val flowMidTones = flowTableCellTones(rows[0])
+        assertEquals(SignalTone.NEUTRAL, flowMidTones.shortScore)
+        assertEquals(SignalTone.NEUTRAL, flowMidTones.shortSignal)
+        assertEquals(SignalTone.POSITIVE, flowMidTones.midScore)
+        assertEquals(SignalTone.POSITIVE, flowMidTones.midSignal)
+
+        val flowShortTones = flowTableCellTones(rows[1])
+        assertEquals(SignalTone.POSITIVE, flowShortTones.shortScore)
+        assertEquals(SignalTone.POSITIVE, flowShortTones.shortSignal)
+        assertEquals(SignalTone.NEUTRAL, flowShortTones.midScore)
+        assertEquals(SignalTone.NEUTRAL, flowShortTones.midSignal)
+
+        val smartShortTones = flowTableCellTones(rows[2])
+        assertEquals(SignalTone.POSITIVE, smartShortTones.shortScore)
+        assertEquals(SignalTone.POSITIVE, smartShortTones.shortSignal)
+        assertEquals(SignalTone.NEUTRAL, smartShortTones.midScore)
+        assertEquals(SignalTone.NEUTRAL, smartShortTones.midSignal)
+
+        val smartMidTones = flowTableCellTones(rows[3])
+        assertEquals(SignalTone.NEUTRAL, smartMidTones.shortScore)
+        assertEquals(SignalTone.NEUTRAL, smartMidTones.shortSignal)
+        assertEquals(SignalTone.POSITIVE, smartMidTones.midScore)
+        assertEquals(SignalTone.POSITIVE, smartMidTones.midSignal)
+    }
+
     @Test fun switchingViewModeDoesNotMutateOrReplaceAnyEngineOutput() {
         project(OrderFlowViewMode.SHORT)
         project(OrderFlowViewMode.SHORT_AND_MID)

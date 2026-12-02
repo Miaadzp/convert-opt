@@ -2,11 +2,11 @@ package ir.miaad.optionheatmap.core.archive
 
 /**
  * Capacity is shared by all four logical queues in the single Room database.
- * GB is decimal here: 1 GB = 1,000,000,000 bytes.
+ * Capacity is decimal: 50 MB = 50,000,000 bytes.
  */
 object ArchiveOutboxCapacityPolicy {
-    const val CAPACITY_BYTES: Long = 1_000_000_000L
-    const val WARNING_BYTES: Long = 700_000_000L
+    const val CAPACITY_BYTES: Long = 50_000_000L
+    const val WARNING_BYTES: Long = 35_000_000L
     const val DELETE_BATCH_SIZE: Int = 100
 }
 

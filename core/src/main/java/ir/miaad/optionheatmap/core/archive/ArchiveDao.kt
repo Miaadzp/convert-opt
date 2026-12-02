@@ -28,7 +28,7 @@ interface ArchiveDao {
         """
         UPDATE archive_days
         SET day_state = 'ARCHIVED'
-        WHERE day_state = 'OPEN' AND day_key != :currentDayKey
+        WHERE day_state = 'OPEN' AND day_key < :currentDayKey
         """
     )
     suspend fun archiveOlderOpenDays(currentDayKey: String): Int

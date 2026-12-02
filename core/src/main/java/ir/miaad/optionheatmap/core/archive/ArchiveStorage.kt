@@ -209,6 +209,7 @@ class ArchiveStorage(
         dao.acknowledgeOutbox(observationId)
 
         // Only days backed by committed minute rows enter the 20-day policy.
+        // Today is included whenever it has data; empty dates and holidays are not counted.
         val daysWithData = dao.getDaysWithData().map { it.toDayKey() }
         val expired = ArchiveRetentionPolicy.expiredDays(daysWithData)
         val deleted = if (expired.isEmpty()) 0

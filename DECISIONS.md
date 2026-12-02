@@ -140,7 +140,7 @@ EngineObservation:
 - روش پیشنهادی: UUID تصادفی با فضای شناسه 128 بیتی (UUIDv4). شناسه دو خروجی مستقل جداست، حتی اگر symbol، insCode، timestamp و score آن‌ها برابر باشند.
 - observationId در کل عمر همان envelope ثابت است؛ تمام retryهای write دقیقاً همان envelope و همان شناسه را استفاده می‌کنند. retry هرگز شناسه تازه تولید نمی‌کند.
 - روی archive_observation_receipts.observation_id قید UNIQUE/PRIMARY KEY قرار می‌گیرد. اگر شناسه موجود با payload یکسان دیده شود، درخواست تکراری همان observation تلقی و بدون افزایش دوباره aggregate خاتمه می‌یابد. اگر شناسه موجود با payload متفاوت برخورد کند، collision تشخیص داده می‌شود؛ شناسه تازه پیش از پذیرش نهایی تولید و سپس تا پایان retryهای آن write ثابت می‌ماند. هیچ دو payload متفاوتی نباید زیر یک receipt ادغام شوند.
-- صف‌ها در حافظه‌اند و outbox پایدار ندارند. با process restart، observationهای commit‌نشده و شناسه‌های صف‌شده از بین می‌روند. اگر همان محاسبه پس از restart دوباره انجام شود، یک observation جدید با UUID جدید ساخته می‌شود؛ شناسه قبلی از صف بازیابی نمی‌شود.
+- این بند درباره صف‌های حافظه‌ای با تصویب معماری A در ADR-004 superseded شد: چهار صف پایدار Outbox در دیتابیس Room مشترک نگهداری می‌شوند. فقط observationهایی که هنوز وارد Outbox پایدار نشده‌اند، در برابر process restart تضمین دوام ندارند.
 - بنابراین exactly-once در مرز یک write/retry با receipt و تراکنش اتمیک فراهم می‌شود، اما تحویل تضمین‌شده across process restart ادعا نمی‌شود. قطع برنامه پیش از commit می‌تواند gap تاریخی ایجاد کند؛ افزودن durable outbox تصمیم جداگانه‌ای خارج از این مرحله است.
 
 ### چهار نقطه تولید و تحویل

@@ -3,9 +3,9 @@ package ir.miaad.optionheatmap.core.archive
 /**
  * Pure retention policy for days that already contain archive data.
  *
- * Callers pass only days with data. Empty calendar days are therefore never counted.
- * Whether the current day belongs in that candidate set remains a storage/lifecycle
- * decision and is deliberately not inferred here.
+ * Callers pass only days with committed archive data. Empty calendar days are never counted.
+ * The storage layer includes Today in this set whenever Today has data; this policy does
+ * not exclude the current date or apply a separate holiday/calendar-day count.
  */
 object ArchiveRetentionPolicy {
     const val MAX_DAYS_WITH_DATA = 20

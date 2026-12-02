@@ -220,6 +220,8 @@ object ConnectionRecoveryController {
         scope?.launch {
             mutex.withLock {
                 if (!running || !initialized || !internetValidated || tsetmcUnavailable) return@withLock
+                probeJob?.cancel()
+                probeJob = null
                 tsetmcUnavailable = true
                 retryAttempt = 0
                 nextAttemptAtMs = 0L
@@ -242,6 +244,8 @@ object ConnectionRecoveryController {
                 tsetmcUnavailable = false
                 retryAttempt = 0
                 nextAttemptAtMs = 0L
+                probeJob?.cancel()
+                probeJob = null
                 retryJob?.cancel()
                 retryJob = null
                 publish(ConnectionRecoveryStatus(if (wasUnavailable) ConnectionRecoveryPhase.RECOVERED else ConnectionRecoveryPhase.CONNECTED))

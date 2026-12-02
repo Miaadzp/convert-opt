@@ -43,6 +43,7 @@ object SettingsRepository {
     private val vibrationKey = booleanPreferencesKey("alert_vibration_enabled")
     private val monitoringKey = booleanPreferencesKey("monitoring_enabled")
     private val monitoringRequestedKey = booleanPreferencesKey("monitoring_requested")
+    private val monitoringCommandRevisionKey = longPreferencesKey("monitoring_command_revision")
     private val serviceStopReasonKey = androidx.datastore.preferences.core.stringPreferencesKey("monitoring_service_stop_reason")
     private val feedbackMasterKey = booleanPreferencesKey("feedback_master_enabled")
     private val flowRefreshKey = intPreferencesKey("flow_refresh_seconds")
@@ -98,6 +99,10 @@ object SettingsRepository {
             p[volumeSpikeKey] = value.notifyVolumeSpike
             p[soundKey] = value.soundEnabled
             p[vibrationKey] = value.vibrationEnabled
+            val previousMonitoringRequested = p[monitoringRequestedKey] ?: (p[monitoringKey] ?: true)
+            if (previousMonitoringRequested != value.monitoringRequested) {
+                p[monitoringCommandRevisionKey] = (p[monitoringCommandRevisionKey] ?: 0L) + 1L
+            }
             p[monitoringRequestedKey] = value.monitoringRequested
             p[feedbackMasterKey] = value.feedbackMasterEnabled
             p[flowRefreshKey] = value.flowRefreshSeconds
@@ -129,8 +134,55 @@ object SettingsRepository {
 
     suspend fun setMonitoringRequested(enabled: Boolean) {
         requireNotNull(store) { "Initialize SettingsRepository first" }.edit { preferences ->
+            val previous = preferences[monitoringRequestedKey] ?: (preferences[monitoringKey] ?: true)
+            if (previous != enabled) {
+                preferences[monitoringCommandRevisionKey] = (preferences[monitoringCommandRevisionKey] ?: 0L) + 1L
+            }
             preferences[monitoringRequestedKey] = enabled
         }
+    }
+
+    suspend fun readMonitoringCommandRevision(): Long =
+        requireNotNull(store) { "Initialize SettingsRepository first" }.data.first()[monitoringCommandRevisionKey] ?: 0L
+
+    /**
+     * Applies a notification Stop only if the notification still represents the
+     * latest user command. The revision check and intent update are one DataStore edit.
+     */
+    suspend fun requestMonitoringStop(expectedRevision: Long): Long? {
+        var appliedRevision: Long? = null
+        requireNotNull(store) { "Initialize SettingsRepository first" }.edit { preferences ->
+            val currentRevision = preferences[monitoringCommandRevisionKey] ?: 0L
+            if (currentRevision == expectedRevision) {
+                val nextRevision = currentRevision + 1L
+                preferences[monitoringRequestedKey] = false
+                preferences[monitoringCommandRevisionKey] = nextRevision
+                appliedRevision = nextRevision
+            }
+        }
+        return appliedRevision
+    }
+
+    /**
+     * Completes an ordinary user stop only while its command is still current.
+     * An Android timeout reason is authoritative and cannot be overwritten.
+     */
+    suspend fun finishMonitoringUserStop(reason: String, expectedRevision: Long): Boolean {
+        var applied = false
+        requireNotNull(store) { "Initialize SettingsRepository first" }.edit { preferences ->
+            val currentRevision = preferences[monitoringCommandRevisionKey] ?: 0L
+            val requested = preferences[monitoringRequestedKey] ?: (preferences[monitoringKey] ?: true)
+            val stopReason = preferences[serviceStopReasonKey]
+            if (currentRevision == expectedRevision && !requested && stopReason != "ANDROID_DATA_SYNC_TIMEOUT") {
+                preferences[monitoringKey] = false
+                preferences[serviceStopReasonKey] = reason
+                preferences[connectionRetryAttemptKey] = 0
+                preferences[connectionNextAttemptKey] = 0L
+                preferences[connectionTsetmcUnavailableKey] = false
+                applied = true
+            }
+        }
+        return applied
     }
 
     /**

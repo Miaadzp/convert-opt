@@ -59,6 +59,8 @@ import ir.miaad.optionheatmap.core.monitor.QueueSide
 import ir.miaad.optionheatmap.monitoroption.MonitorColors
 import ir.miaad.optionheatmap.monitoroption.MonitorRow
 import ir.miaad.optionheatmap.monitoroption.MonitorScreen
+import ir.miaad.optionheatmap.flowsmart.FlowOrderScreen
+import ir.miaad.optionheatmap.flowsmart.OrderFlowViewMode
 import ir.miaad.optionheatmap.monitoroption.QueueState
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -67,11 +69,12 @@ import java.util.Locale
 import java.util.TimeZone
 
 private const val DIAG_TAG = "OH-DIAG-UI"
-private val TAB_TITLES = listOf("رصد صف", "آپشن", "جزئیات سفارش", "پول هوشمند")
+private val TAB_TITLES = listOf("رصد صف", "آپشن", "جریان سفارش", "پول هوشمند")
 
 @Composable
 fun AppShell(onExportDiagnostic: () -> Unit) {
     var tab by remember { mutableIntStateOf(0) }
+    var orderFlowViewMode by remember { mutableStateOf(OrderFlowViewMode.SHORT) }
     var settingsOpen by remember { mutableStateOf(false) }
     var calendarOpen by remember { mutableStateOf(false) }
     var historyOpen by remember { mutableStateOf(false) }
@@ -168,6 +171,11 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
                                 feedbackMasterEnabled = settings.feedbackMasterEnabled,
                                 onFeedbackMasterChange = { enabled -> scope.launch { SettingsRepository.save(settings.copy(feedbackMasterEnabled = enabled)) } },
                                 onWatchlistClick = { watchlistOpen = true }
+                            )
+                            tab == 2 -> FlowOrderScreen(
+                                watchlist = watchlist,
+                                viewMode = orderFlowViewMode,
+                                onViewModeChange = { orderFlowViewMode = it }
                             )
                             else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Text("این تب هنوز ساخته نشده", color = MonitorColors.TextDim)

@@ -191,6 +191,19 @@ EngineObservation:
 - timestamp از timestampMs Result می‌آید. minute_index در بازه [08:45, 12:30) تهران، از 0 تا 224 است.
 - شدت، پله رنگ و تقسیم دوطرفه مطابق فرمول مصوب ADR-003 بازسازی می‌شوند؛ bias خام جهت را مشخص می‌کند و score خام برای شدت نگه داشته می‌شود. هیچ score تازه‌ای در Recorder ساخته نمی‌شود.
 
+جزئیات schema و بازسازی:
+- archive_days: کلید روز شمسی yyyy/MM/dd، تاریخ میلادی/epoch day برای مرتب‌سازی قطعی، وضعیت OPEN/ARCHIVED، اولین/آخرین timestamp داده و block_format_version.
+- archive_symbols: کلید مرکب (day_key, ins_code)، snapshot symbol، نام کامل و ترتیب نماد در همان روز. این snapshot به واچ‌لیست جاری وابسته نیست.
+- archive_engine_minutes: کلید مرکب (day_key, ins_code, engine_type, minute_index)؛ هر موتور در هر دقیقه aggregate جدا دارد.
+- archive_observation_receipts: observation_id یکتا به‌همراه کلید روز، insCode، engineType و minuteIndex؛ حذف روز باید رسیدهای وابسته را نیز cascade حذف کند.
+- buy_max_score و sell_max_abs_score بیشینه امتیاز خام هر جهت را نگه می‌دارند؛ مقدار فروش به‌صورت قدرمطلق ذخیره می‌شود.
+- buy_count و sell_count تعداد observationهای یکتای سیگنال‌دار هر جهت‌اند؛ first_buy_at و first_sell_at زمان اولین سیگنال برای تعیین ترتیب نیمه‌های بلوک‌اند.
+- price_sum و price_count برای میانگین دقیق؛ first_price، last_price، min_price، max_price و timestampهای اولین/آخرین قیمت برای جزئیات قیمت ذخیره می‌شوند.
+- شدت هر جهت: 0.6 × min(1, abs(maxScore) / 10) + 0.4 × min(1, count / 4).
+- پله رنگ سبز/قرمز با مرزهای شدت 0.25، 0.50 و 0.75 است؛ بلوک بدون سیگنال خنثی می‌ماند. رنگ hex منبع اصلی ذخیره‌سازی نیست.
+- در حضور هر دو جهت، نسبت عرض بر اساس max(abs(buyMax), abs(sellMax)) / (abs(buyMax) + abs(sellMax)) و محدود به 25 تا 75 درصد است. جهت دارای timestamp زودتر در سمت چپ قرار می‌گیرد؛ در تساوی timestamp، قدرت بیشتر و سپس tie-break ثابت و مستند اعمال می‌شود.
+- میانگین قیمت از price_sum / price_count و جزئیات اولین/آخرین/بازه قیمت از فیلدهای مربوط بازسازی می‌شوند؛ گرد کردن فقط در UI است.
+
 ### نسخه قالب بلوک
 - مقدار اولیه block_format_version = 1.
 - این نسخه از @Database(version) مستقل است.

@@ -318,3 +318,32 @@
 - Worker، retry policy، quota، backpressure و drop-latest پیاده‌سازی نشده‌اند؛ تصمیم‌های 5-B1 درباره آن‌ها باز باقی می‌مانند.
 - Build و Test اجرا نشده‌اند؛ schema JSON تولیدشده توسط Room compiler نیز تا اجرای Build در پایان مراحل هنوز تولید/تأیید نشده است.
 - بنابراین کد و ساختار در مخزن ثبت شده‌اند، اما کامپایل و رفتار runtime هنوز تأیید نشده‌اند.
+
+
+## مرحله ۵-B2 — سقف ظرفیت و مدیریت حذف Outbox (2026-12-02)
+
+### تصمیم مالک و رفتار پیاده‌سازی
+- سقف کل چهار صف Outbox برابر 1,000,000,000 بایت (1GB ده‌دهی) است؛ سهمیه برای هر چهار صف مشترک است.
+- حجم بر اساس payload منطقی هر observation pending محاسبه می‌شود: طول بایت UTF-8 فیلدهای متنی به‌علاوه اندازه ثابت فیلدهای عددی؛ اندازه فیزیکی فایل SQLite معیار نیست.
+- هشدار ظرفیت از 700,000,000 بایت (70%) فعال است؛ 300,000,000 بایت باقی‌مانده. capacityStatus() وضعیت مصرف، باقی‌مانده و هشدار را در اختیار مصرف‌کننده قرار می‌دهد.
+- هنگام نیاز به فضا، قدیمی‌ترین pendingها بر اساس queue_id صعودی و در batchهای حداکثر 100 رکورد حذف می‌شوند. هر batch تراکنش مستقل دارد؛ برای آزادسازی فضای بیشتر، batchهای بعدی نیز جداگانه اجرا می‌شوند.
+- برای هر EngineType حاضر در batch، ledger پایدار ثبت می‌شود: تعداد، نمادها، insCodeها، بازه timestamp و حجم منطقی حذف‌شده. ثبت ledger و حذف batch در یک تراکنش‌اند.
+- حذف فقط از archive_outbox انجام می‌شود؛ جداول آرشیو تاریخی و Receiptها هدف این سیاست نیستند.
+- چهار صف و queryهای pending/count آن‌ها مستقل باقی مانده‌اند؛ ظرفیت 1GB به کل backlog تعلق دارد.
+
+### فایل‌های تغییرکرده
+- core/src/main/java/ir/miaad/optionheatmap/core/archive/ArchiveEntities.kt
+- core/src/main/java/ir/miaad/optionheatmap/core/archive/ArchiveDao.kt
+- core/src/main/java/ir/miaad/optionheatmap/core/archive/ArchiveStorage.kt
+- core/src/main/java/ir/miaad/optionheatmap/core/archive/ArchiveOutboxQueues.kt
+- core/src/main/java/ir/miaad/optionheatmap/core/archive/ArchiveDatabase.kt
+- core/src/main/java/ir/miaad/optionheatmap/core/archive/ArchiveOutboxCapacity.kt (جدید)
+- DECISIONS.md
+- STATUS.md
+
+### موارد خارج از دامنه / باقی‌مانده
+- Recorder و Scheduler به این API متصل نشده‌اند؛ هشدار در این مرحله به‌صورت وضعیت قابل‌خواندن از capacityStatus() ارائه شده و اعلان UI/سیستم‌عامل هنوز متصل نیست.
+- retry نوشتن دیتابیس پیاده‌سازی یا تغییر نکرده است؛ reconnect سرویس بازار نیز دست‌نخورده است.
+- در صورت نیاز به آزادسازی بیش از یک batch، enqueue تا پایان batchهای لازم ادامه می‌دهد؛ هر تراکنش محدود است، اما خود فراخوانی enqueue ممکن است منتظر چند batch بماند.
+- سیاست retention برای ledger حذف‌ها هنوز تعریف نشده است.
+- Build و Test اجرا نشده‌اند؛ migration و کد باید در اعتبارسنجی نهایی کامپایل و روی دیتابیس نسخه 1 بررسی شوند.

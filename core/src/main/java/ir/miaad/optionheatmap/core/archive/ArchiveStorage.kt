@@ -12,7 +12,9 @@ enum class ArchiveEnqueueResult {
     ALREADY_QUEUED,
     ALREADY_COMMITTED,
     OUTSIDE_SESSION,
-    OBSERVATION_ID_COLLISION
+    OBSERVATION_ID_COLLISION,
+    PAYLOAD_EXCEEDS_CAPACITY,
+    CAPACITY_UNAVAILABLE
 }
 
 enum class ArchiveCommitStatus {
@@ -60,49 +62,102 @@ class ArchiveStorage(
             "Symbol snapshot symbol must match the observation"
         }
 
-        return database.withTransaction {
-            val receipt = dao.getReceipt(observation.observationId)
-            if (receipt != null) {
-                return@withTransaction if (receipt.matches(observation, position)) {
-                    ArchiveEnqueueResult.ALREADY_COMMITTED
-                } else {
-                    ArchiveEnqueueResult.OBSERVATION_ID_COLLISION
-                }
-            }
+        val queuedAtMs = System.currentTimeMillis()
+        val payloadBytes = ArchiveOutboxPayloadSizer.sizeOf(
+            observation = observation,
+            dayKey = position.day.dayKey,
+            gregorianEpochDay = position.day.gregorianEpochDay,
+            minuteIndex = position.minuteIndex,
+            fullName = symbolSnapshot.fullName,
+            orderIndex = symbolSnapshot.orderIndex,
+            queuedAtMs = queuedAtMs
+        )
+        if (payloadBytes > ArchiveOutboxCapacityPolicy.CAPACITY_BYTES) {
+            return ArchiveEnqueueResult.PAYLOAD_EXCEEDS_CAPACITY
+        }
 
-            val existing = dao.getOutbox(observation.observationId)
-            if (existing != null) {
-                return@withTransaction if (
-                    existing.matches(observation, position) &&
-                    existing.fullName == symbolSnapshot.fullName &&
-                    existing.orderIndex == symbolSnapshot.orderIndex
-                ) {
-                    ArchiveEnqueueResult.ALREADY_QUEUED
-                } else {
-                    ArchiveEnqueueResult.OBSERVATION_ID_COLLISION
-                }
-            }
+        val entity = ArchiveOutboxEntity(
+            observationId = observation.observationId,
+            engineType = observation.engineType.name,
+            timestampMs = observation.timestampMs,
+            score = observation.score,
+            bias = observation.bias,
+            price = observation.price,
+            symbol = observation.symbol,
+            insCode = observation.insCode,
+            dayKey = position.day.dayKey,
+            gregorianEpochDay = position.day.gregorianEpochDay,
+            minuteIndex = position.minuteIndex,
+            fullName = symbolSnapshot.fullName,
+            orderIndex = symbolSnapshot.orderIndex,
+            queuedAtMs = queuedAtMs,
+            payloadSizeBytes = payloadBytes
+        )
 
-            val rowId = dao.insertOutbox(
-                ArchiveOutboxEntity(
-                    observationId = observation.observationId,
-                    engineType = observation.engineType.name,
-                    timestampMs = observation.timestampMs,
-                    score = observation.score,
-                    bias = observation.bias,
-                    price = observation.price,
-                    symbol = observation.symbol,
-                    insCode = observation.insCode,
-                    dayKey = position.day.dayKey,
-                    gregorianEpochDay = position.day.gregorianEpochDay,
-                    minuteIndex = position.minuteIndex,
-                    fullName = symbolSnapshot.fullName,
-                    orderIndex = symbolSnapshot.orderIndex,
-                    queuedAtMs = System.currentTimeMillis()
+        // Each eviction batch is a short transaction (at most 100 rows).
+        // SQLite's writer lock is released between batches.
+        while (true) {
+            val outcome: ArchiveEnqueueResult? = database.withTransaction {
+                val receipt = dao.getReceipt(observation.observationId)
+                if (receipt != null) {
+                    return@withTransaction if (receipt.matches(observation, position)) {
+                        ArchiveEnqueueResult.ALREADY_COMMITTED
+                    } else {
+                        ArchiveEnqueueResult.OBSERVATION_ID_COLLISION
+                    }
+                }
+
+                val existing = dao.getOutbox(observation.observationId)
+                if (existing != null) {
+                    return@withTransaction if (
+                        existing.matches(observation, position) &&
+                        existing.fullName == symbolSnapshot.fullName &&
+                        existing.orderIndex == symbolSnapshot.orderIndex
+                    ) {
+                        ArchiveEnqueueResult.ALREADY_QUEUED
+                    } else {
+                        ArchiveEnqueueResult.OBSERVATION_ID_COLLISION
+                    }
+                }
+
+                val usedBytes = dao.sumPendingOutboxBytes()
+                if (usedBytes <= ArchiveOutboxCapacityPolicy.CAPACITY_BYTES - payloadBytes) {
+                    val rowId = dao.insertOutbox(entity)
+                    return@withTransaction if (rowId == -1L) {
+                        ArchiveEnqueueResult.OBSERVATION_ID_COLLISION
+                    } else {
+                        ArchiveEnqueueResult.ENQUEUED
+                    }
+                }
+
+                val oldest = dao.getOldestPendingOutbox(
+                    ArchiveOutboxCapacityPolicy.DELETE_BATCH_SIZE
                 )
-            )
-            if (rowId == -1L) ArchiveEnqueueResult.OBSERVATION_ID_COLLISION
-            else ArchiveEnqueueResult.ENQUEUED
+                if (oldest.isEmpty()) {
+                    return@withTransaction ArchiveEnqueueResult.CAPACITY_UNAVAILABLE
+                }
+
+                val batchId = java.util.UUID.randomUUID().toString()
+                val deletedAtMs = System.currentTimeMillis()
+                val auditRows = oldest.groupBy { it.engineType }.map { (engineType, rows) ->
+                    ArchiveOutboxEvictionAuditEntity(
+                        batchId = batchId,
+                        engineType = engineType,
+                        deletedCount = rows.size,
+                        symbols = rows.map { it.symbol }.distinct().sorted().joinToString("\n"),
+                        insCodes = rows.map { it.insCode }.distinct().sorted().joinToString("\n"),
+                        firstTimestampMs = rows.minOf { it.timestampMs },
+                        lastTimestampMs = rows.maxOf { it.timestampMs },
+                        deletedBytes = rows.sumOf { it.payloadSizeBytes },
+                        deletedAtMs = deletedAtMs
+                    )
+                }
+                dao.insertOutboxEvictionAudits(auditRows)
+                dao.deleteOutboxRows(oldest.map { it.queueId })
+                null
+            }
+
+            if (outcome != null) return outcome
         }
     }
 
@@ -125,6 +180,20 @@ class ArchiveStorage(
 
     suspend fun pendingCount(engineType: ArchiveEngineType): Long =
         dao.countPendingOutbox(engineType.name)
+
+    suspend fun capacityStatus(): ArchiveOutboxCapacityStatus {
+        val pendingBytes = dao.sumPendingOutboxBytes()
+        return ArchiveOutboxCapacityStatus(
+            pendingBytes = pendingBytes,
+            capacityBytes = ArchiveOutboxCapacityPolicy.CAPACITY_BYTES,
+            warningThresholdBytes = ArchiveOutboxCapacityPolicy.WARNING_BYTES
+        )
+    }
+
+    suspend fun evictionHistory(limit: Int = 100): List<ArchiveOutboxEvictionAuditEntity> {
+        require(limit > 0) { "limit must be positive" }
+        return dao.getOutboxEvictionAudit(limit)
+    }
 
     /** Marks older OPEN days archived; it does not create an empty day for today. */
     suspend fun reconcileDay(): Int =

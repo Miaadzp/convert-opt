@@ -175,5 +175,37 @@ data class ArchiveOutboxEntity(
     @ColumnInfo(name = "order_index")
     val orderIndex: Int?,
     @ColumnInfo(name = "queued_at_ms")
-    val queuedAtMs: Long
+    val queuedAtMs: Long,
+    @ColumnInfo(name = "payload_size_bytes")
+    val payloadSizeBytes: Long
+)
+
+/**
+ * Durable loss ledger for capacity-driven Outbox eviction.
+ * One row is written per EngineType represented in a deleted batch.
+ */
+@Entity(
+    tableName = "archive_outbox_eviction_audit",
+    primaryKeys = ["batch_id", "engine_type"],
+    indices = [Index(value = ["deleted_at_ms"])]
+)
+data class ArchiveOutboxEvictionAuditEntity(
+    @ColumnInfo(name = "batch_id")
+    val batchId: String,
+    @ColumnInfo(name = "engine_type")
+    val engineType: String,
+    @ColumnInfo(name = "deleted_count")
+    val deletedCount: Int,
+    /** Distinct symbols separated by newline. */
+    val symbols: String,
+    @ColumnInfo(name = "ins_codes")
+    val insCodes: String,
+    @ColumnInfo(name = "first_timestamp_ms")
+    val firstTimestampMs: Long,
+    @ColumnInfo(name = "last_timestamp_ms")
+    val lastTimestampMs: Long,
+    @ColumnInfo(name = "deleted_bytes")
+    val deletedBytes: Long,
+    @ColumnInfo(name = "deleted_at_ms")
+    val deletedAtMs: Long
 )

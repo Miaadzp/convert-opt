@@ -74,6 +74,33 @@ interface ArchiveDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertOutbox(entity: ArchiveOutboxEntity): Long
 
+    @Query("SELECT COALESCE(SUM(payload_size_bytes), 0) FROM archive_outbox")
+    suspend fun sumPendingOutboxBytes(): Long
+
+    @Query(
+        """
+        SELECT * FROM archive_outbox
+        ORDER BY queue_id ASC
+        LIMIT :limit
+        """
+    )
+    suspend fun getOldestPendingOutbox(limit: Int): List<ArchiveOutboxEntity>
+
+    @Query("DELETE FROM archive_outbox WHERE queue_id IN (:queueIds)")
+    suspend fun deleteOutboxRows(queueIds: List<Long>)
+
+    @Insert
+    suspend fun insertOutboxEvictionAudits(entities: List<ArchiveOutboxEvictionAuditEntity>)
+
+    @Query(
+        """
+        SELECT * FROM archive_outbox_eviction_audit
+        ORDER BY deleted_at_ms DESC, batch_id DESC, engine_type ASC
+        LIMIT :limit
+        """
+    )
+    suspend fun getOutboxEvictionAudit(limit: Int): List<ArchiveOutboxEvictionAuditEntity>
+
     @Query("SELECT * FROM archive_outbox WHERE observation_id = :observationId LIMIT 1")
     suspend fun getOutbox(observationId: String): ArchiveOutboxEntity?
 

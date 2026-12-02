@@ -28,7 +28,12 @@ class ArchiveOutboxQueue internal constructor(
 }
 
 /** The four independent durable queue lanes for the four archive engines. */
-class ArchiveOutboxQueues(storage: ArchiveStorage) {
+class ArchiveOutboxQueues(private val storage: ArchiveStorage) {
+    suspend fun capacityStatus(): ArchiveOutboxCapacityStatus = storage.capacityStatus()
+
+    suspend fun evictionHistory(limit: Int = 100): List<ArchiveOutboxEvictionAuditEntity> =
+        storage.evictionHistory(limit)
+
     val flowShort = ArchiveOutboxQueue(ArchiveEngineType.FLOW_SHORT, storage)
     val flowMid = ArchiveOutboxQueue(ArchiveEngineType.FLOW_MID, storage)
     val smartMoneyShort = ArchiveOutboxQueue(ArchiveEngineType.SMART_MONEY_SHORT, storage)

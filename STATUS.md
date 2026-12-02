@@ -3,7 +3,7 @@
 - مخزن: `Miaadzp/convert-opt`
 - شاخه: `lewis`
 - مرجع نیازمندی: `Claud.md`
-- آخرین به‌روزرسانی: 2026-12-01 — بازبینی کارایی Scheduler
+- آخرین به‌روزرسانی: 2026-12-02 — پیاده‌سازی مرحله 4
 
 ## خلاصه وضعیت
 
@@ -162,3 +162,41 @@
 ### وضعیت
 - مرحله ۳ از نظر پیاده‌سازی، تست واحد CI و build قابل تکمیل است.
 - عدم اجرای تست محلی و عدم آزمون دستگاه به‌عنوان محدودیت‌های اعتبارسنجی ثبت می‌شوند؛ این موارد به معنی ادعای تست محلی یا تأیید runtime نیستند.
+
+
+## مرحله ۴ — جدول جریان سفارش و سوئیچ نمای کوتاه/میانی (2026-12-02)
+
+### پیاده‌سازی
+- تب سوم با عنوان «جریان سفارش» به جدول Order Flow متصل شد.
+- سوئیچ دوحالته «کوتاه» و «کوتاه و میانی» در AppShell نگهداری می‌شود؛ با جابه‌جایی تب از بین نمی‌رود و برای استفاده مشترک تب پول هوشمند در مرحله 6 آماده است.
+- جدول، خروجی جاری ShortEngineRegistry.flow.results و ShortEngineRegistry.flowMid.results را مستقیم مشاهده می‌کند و با insCode به ترتیب واچ‌لیست متصل می‌کند.
+- حالت کوتاه ستون‌های جدول مرجع را نمایش می‌دهد؛ حالت ترکیبی فقط دو ستون «امتیاز میانی» و «سیگنال میانی» را اضافه می‌کند.
+- رنگ سیگنال میان‌مدت فقط در امتیازهای 3 یا بیشتر و منفی 3 یا کمتر فعال می‌شود.
+- تغییرات صرفاً در لایه نمایش است؛ هیچ درخواست API، محاسبه موتور، زمان‌بندی، Queue Monitor، موتور Smart Money، آرشیو یا بلوک زمانی تغییر نکرد.
+- ماژول feature-flow-smart فقط به core وابسته است و به ماژول feature-monitor-option وابستگی ندارد.
+
+### فایل‌های تغییرکرده
+- app/src/main/java/ir/miaad/optionheatmap/AppShell.kt
+- feature-flow-smart/build.gradle.kts
+- feature-flow-smart/src/main/java/ir/miaad/optionheatmap/flowsmart/FlowOrderScreen.kt
+- feature-flow-smart/src/main/java/ir/miaad/optionheatmap/flowsmart/FlowTablePresentation.kt
+- feature-flow-smart/src/test/java/ir/miaad/optionheatmap/flowsmart/FlowTablePresentationTest.kt
+
+### تست‌های افزوده‌شده
+- تغییر رفت‌وبرگشتی حالت نمایش و تشخیص نمایش/عدم نمایش ستون‌های میانی.
+- حفظ ترتیب واچ‌لیست و حذف نماد غیرفعال از جدول.
+- اتصال نتیجه کوتاه و میان‌مدت به نماد درست بر اساس insCode.
+- آستانه رنگ میان‌مدت در +3 و -3، شامل مرزها و مقادیر نامعتبر.
+
+### شواهد CI
+- commit کد نهایی: 762ac46785f7b476aa21874ca94ac786590552e4.
+- GitHub Actions: run 46812561494 — نتیجه نهایی success.
+- ./gradlew testDebugUnitTest --stacktrace: موفق؛ :core:testDebugUnitTest و :feature-flow-smart:testDebugUnitTest اجرا شدند؛ دو ماژول دیگر NO-SOURCE بودند.
+- ./gradlew assembleDebug --stacktrace: موفق؛ ماژول‌های core، app و هر دو feature با موفقیت assemble شدند.
+- آپلود artifact با نام app-debug موفق؛ artifact ID: 15571228316.
+- اجرای محلی Gradle در این محیط انجام نشد؛ شواهد اجرای تست و Build مربوط به CI است.
+- آزمون دیداری روی دستگاه واقعی یا شبیه‌ساز انجام نشده است.
+
+### وضعیت مرحله
+- پیاده‌سازی، تست واحد و Build در CI موفق‌اند.
+- مرحله ۴ هنوز کامل اعلام نمی‌شود؛ اعتبارسنجی دیداری جدول، اسکرول افقی/عمودی و تغییر سوئیچ روی دستگاه یا شبیه‌ساز باقی مانده است.

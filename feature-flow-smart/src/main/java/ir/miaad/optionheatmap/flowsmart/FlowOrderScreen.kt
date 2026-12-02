@@ -193,9 +193,11 @@ private fun FlowTableLine(row: FlowTableRow, showMid: Boolean, striped: Boolean)
         OrderFlowRowType.SMART_MONEY_SHORT -> row.smartMoneyShortResult?.price
         OrderFlowRowType.SMART_MONEY_MID -> row.smartMoneyMidResult?.price
     }
-    val tone = if (row.type == OrderFlowRowType.FLOW_MID || row.type == OrderFlowRowType.SMART_MONEY_MID) midSignalTone(midScore)
-        else shortSignalTone(row.type, shortScore)
-    val signalColor = tone.color()
+    val cellTones = flowTableCellTones(row)
+    val shortScoreColor = cellTones.shortScore.color()
+    val shortSignalColor = cellTones.shortSignal.color()
+    val midScoreColor = cellTones.midScore.color()
+    val midSignalColor = cellTones.midSignal.color()
     val flowMetrics = when (row.type) {
         OrderFlowRowType.FLOW_SHORT -> row.flowShortResult?.metrics?.let {
             "OFI ${formatCompact(it.ofi)} • نرمال ${formatDecimal(it.ofiN, 2)} • VOI ${formatDecimal(it.voi, 2)}\n۱۵ث ${formatDecimal(it.ofi10, 2)} • ۱د ${formatDecimal(it.ofi60, 2)} • ۵د ${formatDecimal(it.ofi5m, 2)} • معامله ${formatCompact(it.traded)}"
@@ -228,11 +230,11 @@ private fun FlowTableLine(row: FlowTableRow, showMid: Boolean, striped: Boolean)
         ValueCell(row.symbol, 90, FlowColors.TextMain, true)
         ValueCell(row.type.label(), 120, FlowColors.TextDim)
         ValueCell(price?.let(::formatPrice) ?: "—", 90)
-        ValueCell(shortScore?.let(::formatScore) ?: "—", 100, signalColor, true)
-        ValueCell(shortBias ?: "—", 110, signalColor)
+        ValueCell(shortScore?.let(::formatScore) ?: "—", 100, shortScoreColor, true)
+        ValueCell(shortBias ?: "—", 110, shortSignalColor)
         if (showMid) {
-            ValueCell(midScore?.let(::formatScore) ?: "—", 100, signalColor, true)
-            ValueCell(midBias ?: "—", 110, signalColor)
+            ValueCell(midScore?.let(::formatScore) ?: "—", 100, midScoreColor, true)
+            ValueCell(midBias ?: "—", 110, midSignalColor)
         }
         MetricCell(flowMetrics ?: "—", 350)
         MetricCell(smartMetrics ?: "—", 380)

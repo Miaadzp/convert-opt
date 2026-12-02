@@ -156,7 +156,17 @@ class DataSyncService : Service() {
                 serviceScope.launch {
                     val acceptedRevision = SettingsRepository.requestMonitoringStop(expectedRevision)
                     if (acceptedRevision != null) {
-                        scheduleStopMonitoring("USER_STOP", startId, acceptedRevision, generationAtStopArrival)
+                        val latestRevision = try {
+                            SettingsRepository.readMonitoringCommandRevision()
+                        } catch (error: Exception) {
+                            DiagnosticLog.e("OH-DataSync", "Could not revalidate notification Stop revision", error)
+                            // Preserve fail-safe teardown; the cleanup owner will not
+                            // assume that a revision was successfully read.
+                            null
+                        }
+                        if (latestRevision == null || latestRevision == acceptedRevision) {
+                            scheduleStopMonitoring("USER_STOP", startId, acceptedRevision, generationAtStopArrival)
+                        }
                     }
                 }
             }
@@ -240,27 +250,10 @@ class DataSyncService : Service() {
         expectedRevision: Long?,
         expectedLifecycleGeneration: Long? = null
     ) {
-        if (expectedRevision != null) {
-            // Validate the accepted notification Stop against the latest durable command.
-            // The generation fence closes the read-to-lock race with requestStart().
-            val generation = expectedLifecycleGeneration
-                ?: synchronized(lifecycleLock) { lifecycleCommandGeneration }
-            cleanupScope.launch {
-                val latestRevision = try {
-                    SettingsRepository.readMonitoringCommandRevision()
-                } catch (error: Exception) {
-                    DiagnosticLog.e("OH-DataSync", "Could not validate notification Stop revision", error)
-                    // Fail closed on persistence failure. The cleanup owner will take its
-                    // explicit DataStore-failure path and release foreground resources.
-                    enqueueStopMonitoring(reason, startId, expectedRevision, generation)
-                    return@launch
-                }
-                if (latestRevision != expectedRevision) return@launch
-                enqueueStopMonitoring(reason, startId, expectedRevision, generation)
-            }
-        } else {
-            enqueueStopMonitoring(reason, startId, null, null)
-        }
+        // Notification Stops are revalidated in onStartCommand immediately before
+        // this synchronous lifecycle-lock handoff. The generation fence protects the
+        // interval between that read and acquiring lifecycleLock.
+        enqueueStopMonitoring(reason, startId, expectedRevision, expectedLifecycleGeneration)
     }
 
     private fun enqueueStopMonitoring(

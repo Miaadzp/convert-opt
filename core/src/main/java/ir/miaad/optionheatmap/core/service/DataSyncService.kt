@@ -172,11 +172,22 @@ class DataSyncService : Service() {
         } else {
             startForeground(NOTIFICATION_ID, initialNotification)
         }
+        // Capture the lifecycle generation before starting the asynchronous settings
+        // read. If a newer Start arrives while this snapshot is being read, its
+        // generation invalidates any Stop derived from the stale snapshot.
+        val generationBeforeSettingsRead = synchronized(lifecycleLock) {
+            lifecycleCommandGeneration
+        }
         serviceScope.launch {
             val settings = SettingsRepository.settings.first()
             notificationCommandRevision = SettingsRepository.readMonitoringCommandRevision()
             if (!settings.monitoringRequested) {
-                scheduleStopMonitoring("USER_DISABLED", startId, notificationCommandRevision)
+                scheduleStopMonitoring(
+                    "USER_DISABLED",
+                    startId,
+                    notificationCommandRevision,
+                    expectedLifecycleGeneration = generationBeforeSettingsRead
+                )
                 return@launch
             }
             updateNotification("در حال بررسی ارتباط با TSETMC...")

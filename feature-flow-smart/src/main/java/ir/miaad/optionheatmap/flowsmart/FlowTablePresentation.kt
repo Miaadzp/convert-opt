@@ -72,3 +72,44 @@ fun shortSignalTone(type: OrderFlowRowType, score: Double?): SignalTone {
         else -> SignalTone.NEUTRAL
     }
 }
+
+
+data class FlowTableCellTones(
+    val shortScore: SignalTone,
+    val shortSignal: SignalTone,
+    val midScore: SignalTone,
+    val midSignal: SignalTone
+)
+
+/** Each visible cell is colored only by its own timeframe's result and displayed value. */
+fun flowTableCellTones(row: FlowTableRow): FlowTableCellTones {
+    val shortScore = when (row.type) {
+        OrderFlowRowType.FLOW_SHORT -> row.flowShortResult?.metrics?.score
+        OrderFlowRowType.SMART_MONEY_SHORT -> row.smartMoneyShortResult?.metrics?.score
+        else -> null
+    }
+    val shortBias = when (row.type) {
+        OrderFlowRowType.FLOW_SHORT -> row.flowShortResult?.metrics?.bias
+        OrderFlowRowType.SMART_MONEY_SHORT -> row.smartMoneyShortResult?.metrics?.bias
+        else -> null
+    }
+    val midScore = when (row.type) {
+        OrderFlowRowType.FLOW_MID -> row.flowMidResult?.metrics?.score
+        OrderFlowRowType.SMART_MONEY_MID -> row.smartMoneyMidResult?.metrics?.score
+        else -> null
+    }
+    val midBias = when (row.type) {
+        OrderFlowRowType.FLOW_MID -> row.flowMidResult?.metrics?.bias
+        OrderFlowRowType.SMART_MONEY_MID -> row.smartMoneyMidResult?.metrics?.bias
+        else -> null
+    }
+    val shortTone = shortSignalTone(row.type, shortScore)
+    val midTone = midSignalTone(midScore)
+    fun hasDisplayValue(value: String?): Boolean = !value.isNullOrBlank() && value != "—"
+    return FlowTableCellTones(
+        shortScore = if (shortScore?.isFinite() == true) shortTone else SignalTone.NEUTRAL,
+        shortSignal = if (shortScore?.isFinite() == true && hasDisplayValue(shortBias)) shortTone else SignalTone.NEUTRAL,
+        midScore = if (midScore?.isFinite() == true) midTone else SignalTone.NEUTRAL,
+        midSignal = if (midScore?.isFinite() == true && hasDisplayValue(midBias)) midTone else SignalTone.NEUTRAL
+    )
+}

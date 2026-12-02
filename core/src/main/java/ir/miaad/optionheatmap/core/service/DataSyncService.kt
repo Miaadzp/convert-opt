@@ -164,8 +164,15 @@ class DataSyncService : Service() {
                             // assume that a revision was successfully read.
                             null
                         }
-                        if (latestRevision == null || latestRevision == acceptedRevision) {
-                            scheduleStopMonitoring("USER_STOP", startId, acceptedRevision, generationAtStopArrival)
+                        when (latestRevision) {
+                            acceptedRevision -> scheduleStopMonitoring(
+                                "USER_STOP", startId, acceptedRevision, generationAtStopArrival
+                            )
+                            null -> scheduleStopMonitoring(
+                                "USER_STOP", startId, null, generationAtStopArrival
+                            )
+                            // A later durable command superseded this notification Stop.
+                            else -> Unit
                         }
                     }
                 }
@@ -332,6 +339,8 @@ class DataSyncService : Service() {
 
                 val shouldFinalize = try {
                     performStopAttempt(request)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
                 } catch (error: Exception) {
                     DiagnosticLog.e("OH-DataSync", "Monitoring cleanup attempt failed; checking pending Stop handoff", error)
                     // Match the existing fail-closed stop behavior if cleanup itself
@@ -428,6 +437,7 @@ class DataSyncService : Service() {
             // Ordinary DataStore/cleanup failures are fail-closed: leave the persisted
             // user intent untouched, release foreground resources, and let a queued
             // newer Start be consumed by onDestroy.
+            if (error !is Exception) throw error
         } finally {
             synchronized(lifecycleLock) {
                 if (androidTimeoutReached) {

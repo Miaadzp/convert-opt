@@ -186,6 +186,9 @@ EngineObservation:
 - گزینه پیشنهادی اصلی است: برای هر EngineType یک مسیر outbox/spool پایدار و مستقل در نظر گرفته شود. صف RAM فقط cache/buffer ورودی است؛ منبع حقیقت، رکورد commit‌شده در spool است.
 - writerهای چهار مسیر مستقل‌اند. observation پس از ثبت پایدار با همان observationId قابل replay است؛ receipt یکتا از اعمال دوباره aggregate جلوگیری می‌کند.
 - در restart، workerها outboxهای باقی‌مانده را بازیابی و پردازش می‌کنند. رکورد فقط پس از commit موفق در آرشیو، consumed/قابل پاک‌سازی می‌شود.
+- درج receipt و به‌روزرسانی aggregate برای هر observation باید در یک تراکنش اتمیک انجام شود؛ سپس رکورد outbox به حالت consumed می‌رود. اگر تراکنش aggregate شکست بخورد، رکورد durable در حالت pending باقی می‌ماند و حذف نمی‌شود.
+- سیاست retry پس از پذیرش پایدار: یک تلاش اولیه و حداکثر دو retry با backoff پیشنهادی 1s و 5s، با همان observationId. پس از exhaustion رخداد RECORDER_WRITE_FAILED ثبت می‌شود، اما رکورد pending برای recovery بعدی حفظ می‌شود. CancellationException retry نمی‌شود و نباید باعث حذف رکورد outbox شود.
+- شکست پیش از commit شدن outbox به معنی پذیرفته‌نشدن observation است؛ در این حالت backpressure فقط در مسیر همان EngineType اعمال می‌شود و هیچ ادعای durability برای داده commit‌نشده وجود ندارد.
 - ظرفیت باید بر اساس نرخ واقعی هر EngineType، اندازه متوسط envelope، مدت اختلال قابل تحمل و بودجه دیسک محاسبه شود؛ عدد ثابت 256 برای همه اندازه‌های واچ‌لیست مبنای کافی ندارد.
 - فرمول ظرفیت تقریبی هر مسیر: required_records = peak_records_per_second × tolerated_writer_outage_seconds. بودجه دیسک باید با اندازه واقعی رکورد، index/overhead و ضریب اطمینان محاسبه و با اندازه‌گیری روی دستگاه اعتبارسنجی شود.
 - برای هر مسیر quota، high-water warning، شمار backlog، قدیمی‌ترین timestamp معوق و زمان آخرین commit پایدار لازم است.

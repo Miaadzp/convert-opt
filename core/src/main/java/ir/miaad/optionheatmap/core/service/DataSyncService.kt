@@ -27,6 +27,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -34,6 +37,9 @@ class DataSyncService : Service() {
     private val serviceScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     private var wakeLock: PowerManager.WakeLock? = null
     private var pollingJob: Job? = null
+    private var monitoringWatcherJob: Job? = null
+    private val stopLock = Any()
+    @Volatile private var monitoringStopStarted = false
     private val shortEngineScheduler = ShortEngineScheduler()
 
     companion object {
@@ -82,6 +88,13 @@ class DataSyncService : Service() {
 
     private fun startPolling() {
         shortEngineScheduler.start(serviceScope)
+        if (monitoringWatcherJob?.isActive != true) {
+            monitoringWatcherJob = serviceScope.launch {
+                SettingsRepository.settings.map { it.monitoringEnabled }.distinctUntilChanged().collect { enabled ->
+                    if (!enabled) stopForMonitoringDisabled()
+                }
+            }
+        }
         if (pollingJob?.isActive == true) return
         pollingJob = serviceScope.launch {
             var counter = 0
@@ -92,10 +105,7 @@ class DataSyncService : Service() {
                     MonitorDataStore.updateAlertConfig(settings.toAlertConfig())
                     AlertCenter.setVisibleLimit(settings.visibleAlertCount)
                     if (!settings.monitoringEnabled) {
-                        ConnectionRecoveryController.stop(clearPersistedState = true)
-                        stopForeground(STOP_FOREGROUND_REMOVE)
-                        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
-                        stopSelf()
+                        stopForMonitoringDisabled()
                         return@launch
                     }
                     // Keep endpoint snapshots current outside the exchange session too.
@@ -118,6 +128,21 @@ class DataSyncService : Service() {
                 delay((POLL_INTERVAL_MS - elapsed).coerceAtLeast(0L))
             }
         }
+    }
+
+    private suspend fun stopForMonitoringDisabled() {
+        val shouldStop = synchronized(stopLock) {
+            if (monitoringStopStarted) false else {
+                monitoringStopStarted = true
+                true
+            }
+        }
+        if (!shouldStop) return
+        shortEngineScheduler.stop()
+        ConnectionRecoveryController.stop(clearPersistedState = true)
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
+        stopSelf()
     }
 
     private fun buildNotification(content: String): Notification {

@@ -272,12 +272,18 @@ class DataSyncService : Service() {
             shouldFinalize = true
         } finally {
             if (shouldFinalize && !androidTimeoutReached) {
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
-                releaseWakeLock()
-                // Unconditional stop is intentional: a newer Start is queued under
-                // lifecycleLock and restarted from onDestroy, never lost to startId.
-                stopSelf()
+                try {
+                    runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+                        .onFailure { DiagnosticLog.e("OH-DataSync", "Could not stop foreground notification during cleanup", it) }
+                    runCatching { getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID) }
+                        .onFailure { DiagnosticLog.e("OH-DataSync", "Could not remove notification during cleanup", it) }
+                    runCatching { releaseWakeLock() }
+                        .onFailure { DiagnosticLog.e("OH-DataSync", "Could not release WakeLock during cleanup", it) }
+                } finally {
+                    // Unconditional stop is intentional: a newer Start is queued under
+                    // lifecycleLock and restarted from onDestroy, never lost to startId.
+                    stopSelf()
+                }
             }
         }
     }

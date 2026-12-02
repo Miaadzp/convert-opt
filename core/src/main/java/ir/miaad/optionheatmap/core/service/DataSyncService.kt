@@ -249,7 +249,7 @@ class DataSyncService : Service() {
                 return
             }
 
-            var revision = SettingsRepository.readMonitoringCommandRevision()
+            var revision = expectedRevision ?: SettingsRepository.readMonitoringCommandRevision()
             var stopped = SettingsRepository.finishMonitoringUserStop(reason, revision)
             if (!stopped) {
                 settings = SettingsRepository.settings.first()
@@ -347,18 +347,24 @@ class DataSyncService : Service() {
         synchronized(lifecycleLock) { serviceStopping = true }
 
         // Timeout is an independent finalizer, even if a user-stop cleanup already
-        // owns teardown. Never make legal shutdown depend on that coroutine finishing.
-        pollingJob?.cancel()
-        pollingJob = null
-        monitoringWatcherJob?.cancel()
-        monitoringWatcherJob = null
-        cleanupJob?.cancel()
-        cleanupJob = null
-        shortEngineScheduler.stop()
-        ConnectionRecoveryController.stopImmediately()
-
+        // owns teardown. All cleanup is inside this independent scope so an earlier
+        // stop path, cancellation, or ordinary exception cannot skip the finally block.
         timeoutFinalizerScope.launch {
             try {
+                runCatching { pollingJob?.cancel() }
+                    .onFailure { DiagnosticLog.e("OH-DataSync", "Could not cancel polling on timeout", it) }
+                pollingJob = null
+                runCatching { monitoringWatcherJob?.cancel() }
+                    .onFailure { DiagnosticLog.e("OH-DataSync", "Could not cancel monitoring watcher on timeout", it) }
+                monitoringWatcherJob = null
+                runCatching { cleanupJob?.cancel() }
+                    .onFailure { DiagnosticLog.e("OH-DataSync", "Could not cancel user cleanup on timeout", it) }
+                cleanupJob = null
+                runCatching { shortEngineScheduler.stop() }
+                    .onFailure { DiagnosticLog.e("OH-DataSync", "Could not stop scheduler on timeout", it) }
+                runCatching { ConnectionRecoveryController.stopImmediately() }
+                    .onFailure { DiagnosticLog.e("OH-DataSync", "Could not stop recovery controller on timeout", it) }
+
                 try {
                     val persisted = withTimeoutOrNull(1_500L) {
                         SettingsRepository.markMonitoringServiceStopped("ANDROID_DATA_SYNC_TIMEOUT")

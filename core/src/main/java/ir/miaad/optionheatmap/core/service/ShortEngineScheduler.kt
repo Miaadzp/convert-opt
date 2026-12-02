@@ -76,11 +76,11 @@ class ShortEngineScheduler(
                         .collect { smartMoneyMidRefreshSeconds.value = it }
                 }
                 launch {
-                    settingsFlowProvider().map { it.monitoringEnabled to it.flowRefreshSeconds }.distinctUntilChanged()
+                    settingsFlowProvider().map { it.monitoringRequested to it.flowRefreshSeconds }.distinctUntilChanged()
                         .collectLatest { (enabled, refresh) -> if (enabled) runFlowLoop(refresh) }
                 }
                 launch {
-                    settingsFlowProvider().map { it.monitoringEnabled to it.smartRefreshSeconds }.distinctUntilChanged()
+                    settingsFlowProvider().map { it.monitoringRequested to it.smartRefreshSeconds }.distinctUntilChanged()
                         .collectLatest { (enabled, refresh) -> if (enabled) runSmartLoop(refresh) }
                 }
             }

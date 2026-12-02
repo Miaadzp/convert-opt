@@ -377,7 +377,7 @@
 - retry delayها: 5s، 10s، 20s، 30s، 1m، 2m، 5m، 10m و پس از آن هر 10m؛ شمارنده بعد از پاسخ معتبر یا Probe موفق reset می‌شود.
 - attempt، nextAttemptAt و پرچم عدم دسترسی TSETMC در Preferences DataStore ذخیره و در START_STICKY بازیابی می‌شوند.
 - اعلان‌ها از همان Channel و ID موجود استفاده می‌کنند. onTimeout علت `ANDROID_DATA_SYNC_TIMEOUT` را ذخیره می‌کند، وضعیت واقعی سرویس را خاموش می‌کند، وضعیت درخواست کاربر و Retry را حفظ می‌کند و اعلان فعال را حذف می‌کند. بازگشت Activity به Foreground وضعیت runtime را بررسی و در صورت درخواست کاربر، سرویس را دوباره راه‌اندازی می‌کند.
-- تنظیم کاربر در `monitoringRequested` و وضعیت واقعی سرویس در `monitoringEnabled` جدا ذخیره می‌شوند. collector روی درخواست کاربر نظارت می‌کند؛ خاموش‌کردن رصد مسیر واحد توقف، پاک‌سازی Job/Probe/Retry و پاک‌کردن وضعیت پایدار Retry را اجرا می‌کند.
+- تنظیم کاربر در `monitoringRequested` و وضعیت واقعی سرویس در `monitoringEnabled` جدا ذخیره می‌شوند. collector سرویس و حلقه‌های Scheduler هر دو بر اساس `monitoringRequested` کار می‌کنند؛ `monitoringEnabled` فقط وضعیت واقعی سرویس را گزارش می‌کند. خاموش‌کردن رصد مسیر واحد توقف، پاک‌سازی Job/Probe/Retry و پاک‌کردن وضعیت پایدار Retry را اجرا می‌کند.
 - درخواست‌های منتظر gate با توقف Controller لغو می‌شوند. لغو Coroutine درخواست HTTP فعال، اتصال اختصاصی همان درخواست را با `disconnect()` می‌بندد؛ Cancellation به‌عنوان خطای شبکه ثبت نمی‌شود.
 - NetworkCallback برای هر رویداد وضعیت `activeNetwork` فعلی را دوباره می‌خواند و با نسخه رویداد، نتیجه callback قدیمی را نادیده می‌گیرد.
 - تمام درخواست‌های TSETMC در خود `TsetmcApi` از Coordinator مشترک عبور می‌کنند؛ wrapper قبلی در `MarketDataReceiver` حذف شد تا permit تو در تو ایجاد نشود.

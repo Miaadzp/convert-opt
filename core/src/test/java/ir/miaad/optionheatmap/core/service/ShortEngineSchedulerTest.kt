@@ -200,7 +200,7 @@ class ShortEngineSchedulerTest {
         assertTrue(flowCalls.get() > 0)
         assertTrue(smartCalls.get() > 0)
 
-        settings.value = settings.value.copy(monitoringEnabled = false)
+        settings.value = settings.value.copy(monitoringRequested = false)
         delay(30)
         val stoppedFlow = flowCalls.get()
         val stoppedSmart = smartCalls.get()
@@ -208,7 +208,7 @@ class ShortEngineSchedulerTest {
         assertEquals(stoppedFlow, flowCalls.get())
         assertEquals(stoppedSmart, smartCalls.get())
 
-        settings.value = settings.value.copy(monitoringEnabled = true)
+        settings.value = settings.value.copy(monitoringRequested = true)
         delay(50)
         assertTrue(flowCalls.get() > stoppedFlow)
         assertTrue(smartCalls.get() > stoppedSmart)

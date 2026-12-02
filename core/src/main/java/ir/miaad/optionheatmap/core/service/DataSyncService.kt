@@ -82,7 +82,8 @@ class DataSyncService : Service() {
                 // must clear persisted retry state and mark the actual service inactive.
                 SettingsRepository.initialize(context.applicationContext)
                 CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
-                    SettingsRepository.clearRecoveryIfMonitoringDisabled()
+                    runCatching { SettingsRepository.clearRecoveryIfMonitoringDisabled() }
+                        .onFailure { DiagnosticLog.e("OH-DataSync", "Could not clear recovery state after inactive stop", it) }
                 }
                 return
             }
@@ -210,8 +211,10 @@ class DataSyncService : Service() {
                 monitoringStopStarted = false
                 serviceStopping = false
             }
-            SettingsRepository.setMonitoringServiceActive(true)
-            SettingsRepository.clearServiceStopReason()
+            runCatching {
+                SettingsRepository.setMonitoringServiceActive(true)
+                SettingsRepository.clearServiceStopReason()
+            }.onFailure { DiagnosticLog.e("OH-DataSync", "Could not persist resumed service state", it) }
             ConnectionRecoveryController.start(this, serviceScope) { status ->
                 updateNotification(status.notificationText())
             }
@@ -224,8 +227,10 @@ class DataSyncService : Service() {
             // still wins and must clear the persisted retry state.
             if (clearRetryState) {
                 ConnectionRecoveryController.stop(clearPersistedState = true)
-                SettingsRepository.setMonitoringServiceActive(false)
-                SettingsRepository.recordServiceStopReason(reason)
+                runCatching {
+                    SettingsRepository.setMonitoringServiceActive(false)
+                    SettingsRepository.recordServiceStopReason(reason)
+                }.onFailure { DiagnosticLog.e("OH-DataSync", "Could not persist duplicate stop state", it) }
             }
             return
         }
@@ -236,8 +241,10 @@ class DataSyncService : Service() {
         shortEngineScheduler.stop()
         if (clearRetryState) ConnectionRecoveryController.stop(clearPersistedState = true)
         else ConnectionRecoveryController.stopImmediately()
-        SettingsRepository.setMonitoringServiceActive(false)
-        SettingsRepository.recordServiceStopReason(reason)
+        runCatching {
+            SettingsRepository.setMonitoringServiceActive(false)
+            SettingsRepository.recordServiceStopReason(reason)
+        }.onFailure { DiagnosticLog.e("OH-DataSync", "Could not persist service stop state", it) }
         stopForeground(STOP_FOREGROUND_REMOVE)
         getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
         if (startId != null) stopSelfResult(startId) else stopSelf()
@@ -340,7 +347,10 @@ class DataSyncService : Service() {
         val restartAfterStop = restartRequestedAfterStop
         restartRequestedAfterStop = false
         super.onDestroy()
-        if (restartAfterStop) requestStart(this)
+        if (restartAfterStop) {
+            runCatching { requestStart(this) }
+                .onFailure { DiagnosticLog.e("OH-DataSync", "Could not restart service after stop race", it) }
+        }
     }
 
     private fun ConnectionRecoveryStatus.notificationText(): String = when (phase) {

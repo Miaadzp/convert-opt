@@ -15,6 +15,9 @@ import androidx.core.app.NotificationCompat
 import ir.miaad.optionheatmap.core.alerts.AlertCenter
 import ir.miaad.optionheatmap.core.calendar.WorkCalendarRepository
 import ir.miaad.optionheatmap.core.monitor.MonitorDataStore
+import ir.miaad.optionheatmap.core.network.ConnectionRecoveryController
+import ir.miaad.optionheatmap.core.network.ConnectionRecoveryPhase
+import ir.miaad.optionheatmap.core.network.ConnectionRecoveryStatus
 import ir.miaad.optionheatmap.core.data.WatchlistRepository
 import ir.miaad.optionheatmap.core.settings.SettingsRepository
 import kotlinx.coroutines.CoroutineScope
@@ -53,18 +56,25 @@ class DataSyncService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            pollingJob?.cancel()
-            shortEngineScheduler.stop()
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelfResult(startId)
+            serviceScope.launch {
+                pollingJob?.cancel()
+                shortEngineScheduler.stop()
+                ConnectionRecoveryController.stop(clearPersistedState = true)
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
+                stopSelfResult(startId)
+            }
             return START_NOT_STICKY
         }
 
-        val notification = buildNotification("در حال اتصال به TSETMC...")
+        val notification = buildNotification("در حال بررسی ارتباط با TSETMC...")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
             startForeground(NOTIFICATION_ID, notification)
+        }
+        ConnectionRecoveryController.start(this, serviceScope) { status ->
+            updateNotification(status.notificationText())
         }
         startPolling()
         return START_STICKY
@@ -82,8 +92,9 @@ class DataSyncService : Service() {
                     MonitorDataStore.updateAlertConfig(settings.toAlertConfig())
                     AlertCenter.setVisibleLimit(settings.visibleAlertCount)
                     if (!settings.monitoringEnabled) {
-                        updateNotification("رصد خاموش است")
+                        ConnectionRecoveryController.stop(clearPersistedState = true)
                         stopForeground(STOP_FOREGROUND_REMOVE)
+                        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
                         stopSelf()
                         return@launch
                     }
@@ -92,12 +103,16 @@ class DataSyncService : Service() {
                     MonitorDataStore.refreshAll()
                     counter++
                     val marketOpen = WorkCalendarRepository.isMarketWindowOpen()
-                    updateNotification(
-                        if (marketOpen) "رصد فعال • دور $counter"
-                        else "سرویس فعال • خارج از ساعات معاملات • دور $counter"
-                    )
+                    if (ConnectionRecoveryController.status.value.phase == ConnectionRecoveryPhase.CONNECTED) {
+                        updateNotification(
+                            if (marketOpen) "رصد فعال • دور $counter"
+                            else "سرویس فعال • خارج از ساعات معاملات • دور $counter"
+                        )
+                    }
                 } catch (error: Exception) {
-                    updateNotification("خطای موقت دریافت داده؛ تلاش مجدد...")
+                    if (ConnectionRecoveryController.status.value.phase == ConnectionRecoveryPhase.CONNECTED) {
+                        updateNotification("خطای موقت دریافت داده؛ تلاش مجدد...")
+                    }
                 }
                 val elapsed = SystemClock.elapsedRealtime() - startedAt
                 delay((POLL_INTERVAL_MS - elapsed).coerceAtLeast(0L))
@@ -149,10 +164,13 @@ class DataSyncService : Service() {
         wakeLock = null
     }
 
-    // Android 15+ برای سرویس dataSync پس از سهمیه زمانی این callback را فراخوانی می‌کند.
+    // Android 15+ invokes this after the dataSync foreground-service time quota.
     override fun onTimeout(startId: Int, fgsType: Int) {
         pollingJob?.cancel()
         shortEngineScheduler.stop()
+        ConnectionRecoveryController.stopImmediately()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
         serviceScope.cancel()
         releaseWakeLock()
         stopSelf(startId)
@@ -161,9 +179,21 @@ class DataSyncService : Service() {
     override fun onDestroy() {
         pollingJob?.cancel()
         shortEngineScheduler.stop()
+        ConnectionRecoveryController.stopImmediately()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
         serviceScope.cancel()
         releaseWakeLock()
         super.onDestroy()
+    }
+
+    private fun ConnectionRecoveryStatus.notificationText(): String = when (phase) {
+        ConnectionRecoveryPhase.STOPPED -> "سرویس رصد متوقف است"
+        ConnectionRecoveryPhase.STARTING -> "در حال بررسی ارتباط با TSETMC..."
+        ConnectionRecoveryPhase.DEVICE_OFFLINE -> "ارتباط اینترنت دستگاه قطع است"
+        ConnectionRecoveryPhase.RETRYING -> "TSETMC در دسترس نیست؛ تلاش مجدد شماره $retryAttempt"
+        ConnectionRecoveryPhase.CONNECTED -> "اتصال به TSETMC برقرار است"
+        ConnectionRecoveryPhase.RECOVERED -> "اتصال به TSETMC بازیابی شد"
     }
 
     override fun onBind(intent: Intent?): IBinder? = null

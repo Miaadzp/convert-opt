@@ -5,6 +5,8 @@ import ir.miaad.optionheatmap.core.data.MarketDataReceiver
 import ir.miaad.optionheatmap.core.data.successfulData
 import ir.miaad.optionheatmap.core.data.ApiAttemptStatus
 import ir.miaad.optionheatmap.core.calendar.WorkCalendarRepository
+import ir.miaad.optionheatmap.core.network.ConnectionRecoveryController
+import ir.miaad.optionheatmap.core.network.ConnectionEndpointStatus
 
 import ir.miaad.optionheatmap.core.alerts.AlertCenter
 import ir.miaad.optionheatmap.core.data.InstrumentRepository
@@ -160,6 +162,13 @@ object MonitorDataStore {
 
         // Every attempt fetches all three endpoints afresh. Each successful endpoint is applied independently.
         val attempt = receiver.receive(cycleId, state.symbol, insCode, cycleStartedAtMs)
+        ConnectionRecoveryController.reportMarketDataAttempt(
+            listOf(
+                ConnectionEndpointStatus(attempt.info.success, attempt.info.httpCode, attempt.info.errorMessage),
+                ConnectionEndpointStatus(attempt.price.success, attempt.price.httpCode, attempt.price.errorMessage),
+                ConnectionEndpointStatus(attempt.best.success, attempt.best.httpCode, attempt.best.errorMessage)
+            )
+        )
         val recoveryEligible = SettingsRepository.settings.first().monitoringEnabled
         MarketCycleStore.record(attempt, recoveryEligible)
 

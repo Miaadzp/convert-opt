@@ -9,6 +9,7 @@ import ir.miaad.optionheatmap.core.monitor.FlowEngine
 import ir.miaad.optionheatmap.core.monitor.MidEngineCoordinator
 import ir.miaad.optionheatmap.core.monitor.ShortEngineRegistry
 import ir.miaad.optionheatmap.core.monitor.SmartMoneyEngine
+import ir.miaad.optionheatmap.core.network.ConnectionRecoveryController
 import ir.miaad.optionheatmap.core.settings.AppSettings
 import ir.miaad.optionheatmap.core.settings.SettingsRepository
 import kotlinx.coroutines.CancellationException
@@ -159,7 +160,9 @@ class ShortEngineScheduler(
         }
     }
 
-    private suspend fun processFlow(item: WatchlistItem) = supervisorScope {
+    private suspend fun processFlow(item: WatchlistItem) {
+        ConnectionRecoveryController.awaitRequestPermission()
+        return supervisorScope {
         // Independent endpoints start concurrently. A failed endpoint must not cancel the other request.
         val bestRequest = async {
             MarketDataRequestCoordinator.execute("BestLimits/${item.insCode}") {
@@ -179,9 +182,12 @@ class ShortEngineScheduler(
             System.currentTimeMillis()
         )
         midEngineCoordinator.onFlowShortResult(shortResult, flowMidRefreshSeconds.value)
+        }
     }
 
-    private suspend fun processSmart(item: WatchlistItem) = supervisorScope {
+    private suspend fun processSmart(item: WatchlistItem) {
+        ConnectionRecoveryController.awaitRequestPermission()
+        return supervisorScope {
         // ClientType failure skips only this symbol's Smart Money cycle and leaves sibling requests isolated.
         val bestRequest = async {
             MarketDataRequestCoordinator.execute("BestLimits/${item.insCode}") {
@@ -207,6 +213,7 @@ class ShortEngineScheduler(
             System.currentTimeMillis()
         )
         midEngineCoordinator.onSmartMoneyShortResult(shortResult, smartMoneyMidRefreshSeconds.value)
+        }
     }
 
     private fun intervalMs(seconds: Int): Long =

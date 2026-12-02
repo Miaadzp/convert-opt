@@ -14,9 +14,16 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
 import java.io.IOException
 
 private val Context.optionSettingsDataStore by preferencesDataStore(name = "option_heatmap_settings")
+
+data class ConnectionRecoveryPersistence(
+    val retryAttempt: Int = 0,
+    val nextAttemptAtMs: Long = 0L,
+    val tsetmcUnavailable: Boolean = false
+)
 
 object SettingsRepository {
     @Volatile private var store: DataStore<Preferences>? = null
@@ -40,6 +47,9 @@ object SettingsRepository {
     private val smartRefreshKey = intPreferencesKey("smart_refresh_seconds")
     private val flowMidRefreshKey = intPreferencesKey("flow_mid_refresh_seconds")
     private val smartMidRefreshKey = intPreferencesKey("smart_mid_refresh_seconds")
+    private val connectionRetryAttemptKey = intPreferencesKey("connection_retry_attempt")
+    private val connectionNextAttemptKey = longPreferencesKey("connection_next_attempt_at_ms")
+    private val connectionTsetmcUnavailableKey = booleanPreferencesKey("connection_tsetmc_unavailable")
 
     fun initialize(context: Context) {
         if (store == null) synchronized(this) {
@@ -92,5 +102,26 @@ object SettingsRepository {
             p[flowMidRefreshKey] = value.flowMidRefreshSeconds
             p[smartMidRefreshKey] = value.smartMidRefreshSeconds
         }
+    }
+    
+    suspend fun readConnectionRecoveryPersistence(): ConnectionRecoveryPersistence {
+        val preferences = requireNotNull(store) { "Initialize SettingsRepository first" }.data.first()
+        return ConnectionRecoveryPersistence(
+            retryAttempt = preferences[connectionRetryAttemptKey] ?: 0,
+            nextAttemptAtMs = preferences[connectionNextAttemptKey] ?: 0L,
+            tsetmcUnavailable = preferences[connectionTsetmcUnavailableKey] ?: false
+        )
+    }
+
+    suspend fun saveConnectionRecoveryPersistence(value: ConnectionRecoveryPersistence) {
+        requireNotNull(store) { "Initialize SettingsRepository first" }.edit { preferences ->
+            preferences[connectionRetryAttemptKey] = value.retryAttempt.coerceAtLeast(0)
+            preferences[connectionNextAttemptKey] = value.nextAttemptAtMs.coerceAtLeast(0L)
+            preferences[connectionTsetmcUnavailableKey] = value.tsetmcUnavailable
+        }
+    }
+
+    suspend fun clearConnectionRecoveryPersistence() {
+        saveConnectionRecoveryPersistence(ConnectionRecoveryPersistence())
     }
 }

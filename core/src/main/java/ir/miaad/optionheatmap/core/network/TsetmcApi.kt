@@ -8,6 +8,7 @@ import ir.miaad.optionheatmap.core.monitor.BestLimits5
 import ir.miaad.optionheatmap.core.monitor.OrderBookLevel
 import ir.miaad.optionheatmap.core.monitor.DayLimits
 import ir.miaad.optionheatmap.core.monitor.PriceInfo
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -274,7 +275,27 @@ class TsetmcApi {
         return BestLimits5(levels)
     }
 
-    private suspend fun getJson(path: String): JSONObject = withContext(Dispatchers.IO) {
+    suspend fun probeAvailability() {
+        // A lightweight, real TSETMC endpoint request. The JSON response is enough to
+        // establish API reachability; no instrument-specific payload is consumed.
+        val response = getJson(
+            "Instrument/GetInstrumentSearch/%D9%81%D9%88%D9%84%D8%A7%D8%AF",
+            bypassRecoveryGate = true,
+            reportConnection = false
+        )
+        val rows = response.optJSONArray("instrumentSearch") ?: response.keys().asSequence()
+            .mapNotNull { response.optJSONArray(it) }.firstOrNull()
+            ?: throw IOException("پاسخ Probe فاقد فهرست instrumentSearch است")
+        if (rows.length() == 0) throw IOException("پاسخ Probe از TSETMC خالی است")
+    }
+
+    private suspend fun getJson(
+        path: String,
+        bypassRecoveryGate: Boolean = false,
+        reportConnection: Boolean = true
+    ): JSONObject {
+        if (!bypassRecoveryGate) ConnectionRecoveryController.awaitRequestPermission()
+        return withContext(Dispatchers.IO) {
         val url = BASE_URL + path
         val startedAt = System.currentTimeMillis()
         requestTraces.remove(url)
@@ -298,6 +319,7 @@ class TsetmcApi {
 
         try {
             statusCode = connection.responseCode
+            if (reportConnection) ConnectionRecoveryController.onTsetmcHttpResponse(statusCode!!)
             contentType = connection.contentType
             val stream = if (statusCode in 200..299) connection.inputStream else connection.errorStream
             val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
@@ -324,7 +346,10 @@ class TsetmcApi {
                 finishedAtMs = System.currentTimeMillis()
             )
             json
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (error: Exception) {
+            if (reportConnection) ConnectionRecoveryController.onTsetmcRequestFailure(statusCode)
             val duration = System.currentTimeMillis() - startedAt
             val causes = generateSequence(error as Throwable?) { it.cause }
                 .map { "${it.javaClass.name}: ${it.message}" }
@@ -345,6 +370,7 @@ class TsetmcApi {
             throw error
         } finally {
             connection.disconnect()
+        }
         }
     }
 

@@ -354,3 +354,49 @@
 - در صورت نیاز به آزادسازی بیش از یک batch، enqueue تا پایان batchهای لازم ادامه می‌دهد؛ هر تراکنش محدود است، اما خود فراخوانی enqueue ممکن است منتظر چند batch بماند.
 - سیاست retention برای ledger حذف‌ها هنوز تعریف نشده است.
 - Build و Test اجرا نشده‌اند؛ migration و کد باید در اعتبارسنجی نهایی کامپایل و روی دیتابیس نسخه 1 بررسی شوند.
+
+
+## مرحله ۶ — Connection Recovery (2026-12-02)
+
+### بررسی پیش از پیاده‌سازی
+- `DataSyncService` سرویس Foreground با `START_STICKY`، Notification ID برابر 1001 و Channel موجود `data_sync_channel` است.
+- `ShortEngineScheduler` دو حلقه مستقل Flow و Smart Money و workerهای محدود دارد؛ خطای هر نماد در سطح scheduler ثبت و جذب می‌شود.
+- `MonitorDataStore` خطای هر endpoint را در `ApiAttemptStatus` نگه می‌دارد و قبلاً خطاها را فقط در سطح نماد log می‌کرد؛ سیگنال مرکزی نداشت.
+- `MarketDataRequestCoordinator` فقط in-flight deduplication و سقف چهار درخواست هم‌زمان را اعمال می‌کند؛ سیاست اتصال یا Retry ندارد.
+- `SettingsRepository` از Preferences DataStore موجود استفاده می‌کند؛ dependency جدیدی اضافه نشد.
+- مجوز `ACCESS_NETWORK_STATE` در Manifest برنامه افزوده شد.
+
+### پیاده‌سازی
+- فایل جدید `core/src/main/java/ir/miaad/optionheatmap/core/network/ConnectionRecoveryController.kt`: کنترل مرکزی وضعیت شبکه، callback سیستم، probe، gate درخواست‌ها و یک زمان‌بند Retry نامحدود.
+- قطعی اینترنت دستگاه با INTERNET + VALIDATED تشخیص داده می‌شود؛ قطعی TSETMC با درخواست واقعی جست‌وجوی «فولاد» و بررسی JSON دارای آرایه نتایج.
+- همه درخواست‌های عادی `TsetmcApi.getJson` از gate مرکزی عبور می‌کنند. Probe از gate عبور نمی‌کند تا امکان بازیابی وجود داشته باشد.
+- `ShortEngineScheduler` پیش از اجرای هر چرخه نماد از gate مرکزی تبعیت می‌کند؛ Mid همچنان فقط از خروجی Short تغذیه می‌شود و درخواست شبکه جدا ندارد.
+- `MonitorDataStore` نتیجه سه endpoint را با HTTP code واقعی به کنترل‌کننده گزارش می‌کند؛ یک endpoint خراب در کنار endpoint موفق، قطعی کلی اعلام نمی‌کند.
+- retry delayها: 5s، 10s، 20s، 30s، 1m، 2m، 5m، 10m و پس از آن هر 10m؛ شمارنده بعد از پاسخ معتبر یا Probe موفق reset می‌شود.
+- attempt، nextAttemptAt و پرچم عدم دسترسی TSETMC در Preferences DataStore ذخیره و در START_STICKY بازیابی می‌شوند.
+- اعلان‌ها از همان Channel و ID موجود استفاده می‌کنند. onTimeout و onDestroy callback شبکه/Jobها را آزاد و اعلان فعال را حذف می‌کنند؛ onTimeout وضعیت Retry ذخیره‌شده را پاک نمی‌کند.
+
+### فایل‌های تغییرکرده
+- `core/src/main/java/ir/miaad/optionheatmap/core/network/ConnectionRecoveryController.kt` (جدید)
+- `core/src/main/java/ir/miaad/optionheatmap/core/network/TsetmcApi.kt`
+- `core/src/main/java/ir/miaad/optionheatmap/core/settings/SettingsRepository.kt`
+- `core/src/main/java/ir/miaad/optionheatmap/core/service/DataSyncService.kt`
+- `core/src/main/java/ir/miaad/optionheatmap/core/service/ShortEngineScheduler.kt`
+- `core/src/main/java/ir/miaad/optionheatmap/core/monitor/MonitorDataStore.kt`
+- `app/src/main/AndroidManifest.xml`
+- `DECISIONS.md`
+- `STATUS.md`
+- `core/src/test/java/ir/miaad/optionheatmap/core/network/ConnectionRetryPolicyTest.kt` (جدید)
+
+### محدودیت‌ها و سناریوهای پوشش‌نداده
+- Build و Test اجرا نشده‌اند؛ صحت کامپایل و رفتار runtime تأییدشده نیست.
+- دسترس‌پذیری Probe به endpoint جست‌وجوی TSETMC و ساختار فعلی پاسخ آن وابسته است؛ تغییر قرارداد API ممکن است Probe را ناموفق کند.
+- رفتار OEMهایی که callback شبکه را با تأخیر/نادرستی ارسال کنند روی دستگاه واقعی اعتبارسنجی نشده است.
+- force-stop کاربر، توقف اجباری سیستم‌عامل، خاموشی دستگاه و محدودیت شش‌ساعته Android 15+ با Retry درون سرویس قابل دورزدن نیستند.
+- خطاهای DataStore هنگام ذخیره Retry فقط log می‌شوند؛ در صورت خرابی پایدار ذخیره‌سازی، حفظ شمارنده پس از process restart تضمین نمی‌شود.
+- وضعیت سرویس پس از onTimeout متوقف می‌شود و برای شروع مجدد به راه‌اندازی مجدد سرویس از سوی سیستم/کاربر نیاز دارد.
+
+### خارج از محدوده
+- الگوریتم موتورها، زمان‌بندی refresh، MarketDataRequestCoordinator، concurrency limit، endpointهای بازار، آرشیو و Recorder تغییر معماری یا رفتاری نداشته‌اند.
+- هیچ dependency یا نسخه ابزار پروژه تغییر نکرد.
+- Build و Test طبق دستور مالک اجرا نشدند.

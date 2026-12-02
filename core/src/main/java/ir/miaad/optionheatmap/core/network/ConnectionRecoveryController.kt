@@ -19,7 +19,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-enum class ConnectionRecoveryPhase { STOPPED, STARTING, DEVICE_OFFLINE, RETRYING, CONNECTED, RECOVERED }
+enum class ConnectionRecoveryPhase { STOPPED, STARTING, DEVICE_OFFLINE, VERIFYING, RETRYING, CONNECTED, RECOVERED }
 
 data class ConnectionEndpointStatus(
     val success: Boolean,
@@ -50,6 +50,7 @@ object ConnectionRecoveryController {
     @Volatile private var initialized = false
     @Volatile private var internetValidated = false
     @Volatile private var tsetmcUnavailable = false
+    @Volatile private var lastTsetmcSuccessAtMs = 0L
     private var scope: CoroutineScope? = null
     private var connectivityManager: ConnectivityManager? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
@@ -86,11 +87,11 @@ object ConnectionRecoveryController {
     }
 
     fun onTsetmcHttpResponse(httpCode: Int) {
-        if (httpCode in 200..299) markAvailable() else markUnavailable()
+        if (httpCode in 200..299) markAvailable() else verifyTsetmcAvailability()
     }
 
     fun onTsetmcRequestFailure(httpCode: Int? = null) {
-        if (httpCode != null && httpCode in 200..299) markAvailable() else markUnavailable()
+        if (httpCode != null && httpCode in 200..299) markAvailable() else verifyTsetmcAvailability()
     }
 
     fun reportMarketDataAttempt(statuses: List<ConnectionEndpointStatus>) {
@@ -104,7 +105,7 @@ object ConnectionRecoveryController {
             }) {
             DiagnosticLog.w(TAG, "MARKET_DATA_ALL_ENDPOINTS_FAILED details=" +
                 statuses.joinToString { "${it.httpCode ?: "NO_HTTP"}:${it.errorMessage ?: "unknown"}" })
-            markUnavailable()
+            verifyTsetmcAvailability()
         }
     }
 
@@ -216,21 +217,26 @@ object ConnectionRecoveryController {
         }.getOrDefault(false)
     }
 
-    private fun markUnavailable() {
+    /**
+     * A failed symbol endpoint is not proof that the whole TSETMC service is down.
+     * Confirm global availability with one independent probe before entering retry.
+     */
+    private fun verifyTsetmcAvailability() {
+        val failureObservedAtMs = System.currentTimeMillis()
         scope?.launch {
             mutex.withLock {
                 if (!running || !initialized || !internetValidated || tsetmcUnavailable) return@withLock
-                probeJob?.cancel()
-                probeJob = null
-                tsetmcUnavailable = true
-                retryAttempt = 0
-                nextAttemptAtMs = 0L
-                scheduleNextRetryLocked()
+                if (lastTsetmcSuccessAtMs > failureObservedAtMs) return@withLock
+                if (mutableStatus.value.phase == ConnectionRecoveryPhase.VERIFYING) return@withLock
+                if (probeJob?.isActive == true) return@withLock
+                publish(ConnectionRecoveryStatus(ConnectionRecoveryPhase.VERIFYING, retryAttempt, nextAttemptAtMs))
+                probeJob = scope?.launch { runProbe() }
             }
         }
     }
 
     private fun markAvailable() {
+        lastTsetmcSuccessAtMs = System.currentTimeMillis()
         if (!running || !initialized || !internetValidated) return
         if (!tsetmcUnavailable &&
             (mutableStatus.value.phase == ConnectionRecoveryPhase.CONNECTED ||
@@ -297,7 +303,8 @@ object ConnectionRecoveryController {
 
     private suspend fun runProbe() {
         if (!running || !internetValidated) return
-        val succeeded = try {
+        val probeStartedAtMs = System.currentTimeMillis()
+        val probeSucceeded = try {
             api.probeAvailability()
             true
         } catch (cancelled: CancellationException) {
@@ -306,6 +313,9 @@ object ConnectionRecoveryController {
             DiagnosticLog.w(TAG, "TSETMC_PROBE_FAILED attempt=" + retryAttempt + " message=" + (error.message ?: "unknown"))
             false
         }
+        // A successful market request may complete while this probe is in flight.
+        // Do not let an older failed probe overwrite that newer success.
+        val succeeded = probeSucceeded || lastTsetmcSuccessAtMs > probeStartedAtMs
         mutex.withLock {
             if (!running || !internetValidated) return
             if (succeeded) {
@@ -323,6 +333,8 @@ object ConnectionRecoveryController {
             ) {
                 tsetmcUnavailable = true
                 scheduleNextRetryLocked()
+            } else {
+                probeJob = null
             }
         }
     }

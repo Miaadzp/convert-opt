@@ -216,6 +216,7 @@ class DataSyncService : Service() {
         ConnectionRecoveryPhase.STOPPED -> "سرویس رصد متوقف است"
         ConnectionRecoveryPhase.STARTING -> "در حال بررسی ارتباط با TSETMC..."
         ConnectionRecoveryPhase.DEVICE_OFFLINE -> "ارتباط اینترنت دستگاه قطع است"
+        ConnectionRecoveryPhase.VERIFYING -> "در حال بررسی دسترسی به TSETMC..."
         ConnectionRecoveryPhase.RETRYING -> "TSETMC در دسترس نیست؛ تلاش مجدد شماره $retryAttempt"
         ConnectionRecoveryPhase.CONNECTED -> "اتصال به TSETMC برقرار است"
         ConnectionRecoveryPhase.RECOVERED -> "اتصال به TSETMC بازیابی شد"

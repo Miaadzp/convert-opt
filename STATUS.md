@@ -368,7 +368,7 @@
 
 ### پیاده‌سازی
 - فایل جدید `core/src/main/java/ir/miaad/optionheatmap/core/network/ConnectionRecoveryController.kt`: کنترل مرکزی وضعیت شبکه، callback سیستم، probe، gate درخواست‌ها و یک زمان‌بند Retry نامحدود.
-- قطعی اینترنت دستگاه با INTERNET + VALIDATED تشخیص داده می‌شود؛ قطعی TSETMC با درخواست واقعی جست‌وجوی «فولاد» و بررسی JSON دارای آرایه نتایج.
+- قطعی اینترنت دستگاه با INTERNET + VALIDATED تشخیص داده می‌شود؛ خطای endpoint نماد مستقیماً قطعی سراسری فرض نمی‌شود و با وضعیت VERIFYING و Probe واقعی جست‌وجوی «فولاد» تأیید می‌شود.
 - همه درخواست‌های عادی `TsetmcApi.getJson` از gate مرکزی عبور می‌کنند. Probe از gate عبور نمی‌کند تا امکان بازیابی وجود داشته باشد.
 - `ShortEngineScheduler` پیش از اجرای هر چرخه نماد از gate مرکزی تبعیت می‌کند؛ Mid همچنان فقط از خروجی Short تغذیه می‌شود و درخواست شبکه جدا ندارد.
 - `MonitorDataStore` نتیجه سه endpoint را با HTTP code واقعی به کنترل‌کننده گزارش می‌کند؛ یک endpoint خراب در کنار endpoint موفق، قطعی کلی اعلام نمی‌کند.

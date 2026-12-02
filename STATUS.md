@@ -246,7 +246,7 @@
 
 ## مرحله ۵-B1 — قرارداد Recorder و اتصال مفهومی چهار موتور (2026-12-02)
 
-### نتیجه طراحی
+### پیشنهاد طراحی ثبت‌شده — در انتظار تأیید مالک
 - قرارداد immutable `EngineObservation` برای چهار نوع `FLOW_SHORT`، `FLOW_MID`، `SMART_MONEY_SHORT` و `SMART_MONEY_MID` در `DECISIONS.md / ADR-003` تعریف شد.
 - فیلدهای اصلی: شناسه پایدار observation، نوع موتور، insCode، snapshot نماد، timestamp محاسبه، score خام، جهت سیگنال بلوکی، برچسب خام موتور و قیمت معتبر nullable.
 - score و timestamp بدون گرد کردن یا جایگزینی با زمان ثبت حفظ می‌شوند؛ قیمت نامعتبر observation را حذف نمی‌کند و فقط از تجمیع قیمت کنار گذاشته می‌شود.

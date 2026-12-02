@@ -221,11 +221,13 @@ class DataSyncService : Service() {
         synchronized(lifecycleLock) {
             if (!serviceInstanceActive || androidTimeoutReached) return
             serviceStopping = true
-            // Cleanup is never owned by the polling/watcher coroutine. Replacing a
-            // failed or superseded cleanup leaves a fresh owner able to finish teardown.
-            cleanupJob?.cancel()
-            cleanupJob = cleanupScope.launch {
-                stopMonitoring(reason, startId, expectedRevision)
+            // A single independent cleanup owner serializes duplicate Stop commands.
+            // It reads the latest persisted intent before finalizing, so a newer Start
+            // can still supersede it without cancelling the cleanup coroutine itself.
+            if (cleanupJob?.isActive != true) {
+                cleanupJob = cleanupScope.launch {
+                    stopMonitoring(reason, startId, expectedRevision)
+                }
             }
         }
     }

@@ -184,7 +184,7 @@ class ShortEngineSchedulerTest {
 
     @Test
     fun monitoringOffStopsBothLoopsAndTurningItOnRestartsThem() = runBlocking {
-        val settings = MutableStateFlow(AppSettings())
+        val settings = MutableStateFlow(AppSettings(monitoringEnabled = true))
         val flowCalls = AtomicInteger()
         val smartCalls = AtomicInteger()
         val scheduler = ShortEngineScheduler(
@@ -217,7 +217,7 @@ class ShortEngineSchedulerTest {
     }
     @Test
     fun changingMidRefreshDoesNotRestartTheShortRefreshLoop() = runBlocking {
-        val settings = MutableStateFlow(AppSettings(flowRefreshSeconds = 120, smartRefreshSeconds = 120))
+        val settings = MutableStateFlow(AppSettings(flowRefreshSeconds = 120, smartRefreshSeconds = 120, monitoringEnabled = true))
         val flowCalls = AtomicInteger()
         val scheduler = ShortEngineScheduler(
             settingsFlowProvider = { settings },

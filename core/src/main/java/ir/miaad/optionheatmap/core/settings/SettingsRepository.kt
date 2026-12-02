@@ -42,6 +42,8 @@ object SettingsRepository {
     private val soundKey = booleanPreferencesKey("alert_sound_enabled")
     private val vibrationKey = booleanPreferencesKey("alert_vibration_enabled")
     private val monitoringKey = booleanPreferencesKey("monitoring_enabled")
+    private val monitoringRequestedKey = booleanPreferencesKey("monitoring_requested")
+    private val serviceStopReasonKey = androidx.datastore.preferences.core.stringPreferencesKey("monitoring_service_stop_reason")
     private val feedbackMasterKey = booleanPreferencesKey("feedback_master_enabled")
     private val flowRefreshKey = intPreferencesKey("flow_refresh_seconds")
     private val smartRefreshKey = intPreferencesKey("smart_refresh_seconds")
@@ -72,9 +74,10 @@ object SettingsRepository {
                     p[notificationsKey] ?: true, p[queueBuyKey] ?: true,
                     p[queueSellKey] ?: true, p[queueGoneKey] ?: true, p[volumeSpikeKey] ?: true,
                     p[soundKey] ?: true, p[vibrationKey] ?: true,
-                    p[monitoringKey] ?: true, p[feedbackMasterKey] ?: true,
+                    p[monitoringKey] ?: false, p[feedbackMasterKey] ?: true,
                     p[flowRefreshKey] ?: 10, p[smartRefreshKey] ?: 15,
-                    p[flowMidRefreshKey] ?: 60, p[smartMidRefreshKey] ?: 60
+                    p[flowMidRefreshKey] ?: 60, p[smartMidRefreshKey] ?: 60,
+                    p[monitoringRequestedKey] ?: (p[monitoringKey] ?: true)
                 )
             }
 
@@ -95,7 +98,7 @@ object SettingsRepository {
             p[volumeSpikeKey] = value.notifyVolumeSpike
             p[soundKey] = value.soundEnabled
             p[vibrationKey] = value.vibrationEnabled
-            p[monitoringKey] = value.monitoringEnabled
+            p[monitoringRequestedKey] = value.monitoringRequested
             p[feedbackMasterKey] = value.feedbackMasterEnabled
             p[flowRefreshKey] = value.flowRefreshSeconds
             p[smartRefreshKey] = value.smartRefreshSeconds
@@ -104,6 +107,50 @@ object SettingsRepository {
         }
     }
     
+    suspend fun setMonitoringServiceActive(active: Boolean) {
+        requireNotNull(store) { "Initialize SettingsRepository first" }.edit { preferences ->
+            preferences[monitoringKey] = active
+        }
+    }
+
+    suspend fun setMonitoringRequested(enabled: Boolean) {
+        requireNotNull(store) { "Initialize SettingsRepository first" }.edit { preferences ->
+            preferences[monitoringRequestedKey] = enabled
+        }
+    }
+
+    /**
+     * Used when the service is already gone. The transaction is conditional so a
+     * newer enable request cannot be overwritten by a delayed inactive-stop cleanup.
+     */
+    suspend fun clearRecoveryIfMonitoringDisabled() {
+        requireNotNull(store) { "Initialize SettingsRepository first" }.edit { preferences ->
+            val requested = preferences[monitoringRequestedKey] ?: (preferences[monitoringKey] ?: true)
+            if (!requested) {
+                preferences[monitoringKey] = false
+                preferences[connectionRetryAttemptKey] = 0
+                preferences[connectionNextAttemptKey] = 0L
+                preferences[connectionTsetmcUnavailableKey] = false
+                preferences[serviceStopReasonKey] = "USER_DISABLED"
+            }
+        }
+    }
+
+    suspend fun recordServiceStopReason(reason: String) {
+        requireNotNull(store) { "Initialize SettingsRepository first" }.edit { preferences ->
+            preferences[serviceStopReasonKey] = reason
+        }
+    }
+
+    suspend fun clearServiceStopReason() {
+        requireNotNull(store) { "Initialize SettingsRepository first" }.edit { preferences ->
+            preferences.remove(serviceStopReasonKey)
+        }
+    }
+
+    suspend fun readServiceStopReason(): String? =
+        requireNotNull(store) { "Initialize SettingsRepository first" }.data.first()[serviceStopReasonKey]
+
     suspend fun readConnectionRecoveryPersistence(): ConnectionRecoveryPersistence {
         val preferences = requireNotNull(store) { "Initialize SettingsRepository first" }.data.first()
         return ConnectionRecoveryPersistence(

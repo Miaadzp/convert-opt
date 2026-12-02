@@ -145,6 +145,7 @@
 - `core/src/main/java/ir/miaad/optionheatmap/core/settings/AppSettings.kt`
 - `core/src/main/java/ir/miaad/optionheatmap/core/settings/SettingsRepository.kt`
 - `app/src/main/java/ir/miaad/optionheatmap/SettingsScreen.kt`
+- `core/src/test/java/ir/miaad/optionheatmap/core/service/ShortEngineSchedulerTest.kt` (تنظیم صریح وضعیت واقعی سرویس در تست‌های Scheduler)
 - `core/src/test/java/ir/miaad/optionheatmap/core/monitor/MidEnginesTest.kt`
 - `core/src/test/java/ir/miaad/optionheatmap/core/settings/MidRefreshSettingsTest.kt`
 - `core/src/test/java/ir/miaad/optionheatmap/core/settings/MidRefreshSettingsRepositoryTest.kt`
@@ -370,20 +371,28 @@
 - فایل جدید `core/src/main/java/ir/miaad/optionheatmap/core/network/ConnectionRecoveryController.kt`: کنترل مرکزی وضعیت شبکه، callback سیستم، probe، gate درخواست‌ها و یک زمان‌بند Retry نامحدود.
 - قطعی اینترنت دستگاه با INTERNET + VALIDATED تشخیص داده می‌شود؛ خطای endpoint نماد مستقیماً قطعی سراسری فرض نمی‌شود و با وضعیت VERIFYING و Probe واقعی جست‌وجوی «فولاد» تأیید می‌شود.
 - اگر ثبت `NetworkCallback` به هر دلیل شکست بخورد، فقط برای تشخیص وضعیت اینترنت از polling پشتیبان ۱۰ثانیه‌ای استفاده می‌شود؛ سیاست Retry سرور همچنان فقط در Controller مرکزی است.
-- همه درخواست‌های عادی `TsetmcApi.getJson` از gate مرکزی عبور می‌کنند. Probe از gate عبور نمی‌کند تا امکان بازیابی وجود داشته باشد.
+- همه درخواست‌های عادی `TsetmcApi.getJson` از gate مرکزی عبور می‌کنند. Probe از gate بازیابی عبور نمی‌کند، اما مانند تمام درخواست‌ها از همان `MarketDataRequestCoordinator` و سقف چهار درخواست هم‌زمان استفاده می‌کند.
 - `ShortEngineScheduler` پیش از اجرای هر چرخه نماد از gate مرکزی تبعیت می‌کند؛ Mid همچنان فقط از خروجی Short تغذیه می‌شود و درخواست شبکه جدا ندارد.
 - `MonitorDataStore` نتیجه سه endpoint را با HTTP code واقعی به کنترل‌کننده گزارش می‌کند؛ یک endpoint خراب در کنار endpoint موفق، قطعی کلی اعلام نمی‌کند.
 - retry delayها: 5s، 10s، 20s، 30s، 1m، 2m، 5m، 10m و پس از آن هر 10m؛ شمارنده بعد از پاسخ معتبر یا Probe موفق reset می‌شود.
 - attempt، nextAttemptAt و پرچم عدم دسترسی TSETMC در Preferences DataStore ذخیره و در START_STICKY بازیابی می‌شوند.
-- اعلان‌ها از همان Channel و ID موجود استفاده می‌کنند. onTimeout و onDestroy callback شبکه/Jobها را آزاد و اعلان فعال را حذف می‌کنند؛ onTimeout وضعیت Retry ذخیره‌شده را پاک نمی‌کند.
-- یک collector مستقل روی `monitoringEnabled` اضافه شد تا اگر مالک هنگام قطعی شبکه رصد را خاموش کرد، سرویس و Retry متوقف و وضعیت Retry پاک شود؛ polling مسدودشده پشت gate منتظر بازیابی بی‌نهایت نمی‌ماند.
-- درخواست‌هایی که هنگام قطعی پشت gate منتظرند، با خاموش‌شدن رصد به‌صورت CancellationException لغو می‌شوند؛ خاموش‌کردن رصد باعث آزادشدن ناخواسته آن‌ها و ارسال درخواست جدید نمی‌شود.
+- اعلان‌ها از همان Channel و ID موجود استفاده می‌کنند. onTimeout علت `ANDROID_DATA_SYNC_TIMEOUT` را ذخیره می‌کند، وضعیت واقعی سرویس را خاموش می‌کند، وضعیت درخواست کاربر و Retry را حفظ می‌کند و اعلان فعال را حذف می‌کند. بازگشت Activity به Foreground وضعیت runtime را بررسی و در صورت درخواست کاربر، سرویس را دوباره راه‌اندازی می‌کند.
+- تنظیم کاربر در `monitoringRequested` و وضعیت واقعی سرویس در `monitoringEnabled` جدا ذخیره می‌شوند. collector روی درخواست کاربر نظارت می‌کند؛ خاموش‌کردن رصد مسیر واحد توقف، پاک‌سازی Job/Probe/Retry و پاک‌کردن وضعیت پایدار Retry را اجرا می‌کند.
+- درخواست‌های منتظر gate با توقف Controller لغو می‌شوند. لغو Coroutine درخواست HTTP فعال، اتصال اختصاصی همان درخواست را با `disconnect()` می‌بندد؛ Cancellation به‌عنوان خطای شبکه ثبت نمی‌شود.
+- NetworkCallback برای هر رویداد وضعیت `activeNetwork` فعلی را دوباره می‌خواند و با نسخه رویداد، نتیجه callback قدیمی را نادیده می‌گیرد.
+- تمام درخواست‌های TSETMC در خود `TsetmcApi` از Coordinator مشترک عبور می‌کنند؛ wrapper قبلی در `MarketDataReceiver` حذف شد تا permit تو در تو ایجاد نشود.
 
 ### فایل‌های تغییرکرده
 - `core/src/main/java/ir/miaad/optionheatmap/core/network/ConnectionRecoveryController.kt` (جدید)
 - `core/src/main/java/ir/miaad/optionheatmap/core/network/TsetmcApi.kt`
 - `core/src/main/java/ir/miaad/optionheatmap/core/settings/SettingsRepository.kt`
+- `core/src/main/java/ir/miaad/optionheatmap/core/settings/AppSettings.kt`
 - `core/src/main/java/ir/miaad/optionheatmap/core/service/DataSyncService.kt`
+- `core/src/main/java/ir/miaad/optionheatmap/core/data/MarketDataReceiver.kt`
+- `core/src/main/java/ir/miaad/optionheatmap/core/service/ShortEngineScheduler.kt`
+- `app/src/main/java/ir/miaad/optionheatmap/MainActivity.kt`
+- `app/src/main/java/ir/miaad/optionheatmap/AppShell.kt`
+- `app/src/main/java/ir/miaad/optionheatmap/SettingsScreen.kt`
 - `core/src/main/java/ir/miaad/optionheatmap/core/service/ShortEngineScheduler.kt`
 - `core/src/main/java/ir/miaad/optionheatmap/core/monitor/MonitorDataStore.kt`
 - `app/src/main/AndroidManifest.xml`
@@ -397,9 +406,21 @@
 - رفتار OEMهایی که callback شبکه را با تأخیر/نادرستی ارسال کنند روی دستگاه واقعی اعتبارسنجی نشده است.
 - force-stop کاربر، توقف اجباری سیستم‌عامل، خاموشی دستگاه و محدودیت شش‌ساعته Android 15+ با Retry درون سرویس قابل دورزدن نیستند.
 - خطاهای DataStore هنگام ذخیره Retry فقط log می‌شوند؛ در صورت خرابی پایدار ذخیره‌سازی، حفظ شمارنده پس از process restart تضمین نمی‌شود.
-- وضعیت سرویس پس از onTimeout متوقف می‌شود و برای شروع مجدد به راه‌اندازی مجدد سرویس از سوی سیستم/کاربر نیاز دارد.
+- پس از onTimeout سرویس متوقف می‌شود؛ راه‌اندازی مجدد فقط هنگام بازگشت Activity به Foreground و در صورت باقی‌ماندن درخواست کاربر انجام می‌شود. بازیابی خودکار در پس‌زمینه یا دورزدن سهمیه Android هدف نیست.
 
 ### خارج از محدوده
-- الگوریتم موتورها، زمان‌بندی refresh، MarketDataRequestCoordinator، concurrency limit، endpointهای بازار، آرشیو و Recorder تغییر معماری یا رفتاری نداشته‌اند.
+- الگوریتم موتورها، زمان‌بندی refresh، تعریف سقف چهار درخواست، endpointهای بازار، آرشیو و Recorder تغییر نکرده‌اند. فقط تمام فراخوانی‌های HTTP موجود به Coordinator مشترک متصل شدند.
 - هیچ dependency یا نسخه ابزار پروژه تغییر نکرد.
 - Build و Test طبق دستور مالک اجرا نشدند.
+
+
+## مرحله ۶-B — چرخه عمر سرویس و مدیریت درخواست‌های شبکه (2026-12-02)
+
+- تنظیم کاربر از وضعیت واقعی سرویس جدا شد: `monitoringRequested` قصد کاربر را نگه می‌دارد و `monitoringEnabled` وضعیت فعال ثبت‌شده سرویس را نشان می‌دهد. مقدار قدیمی `monitoring_enabled` برای مهاجرت تنظیم کاربر نیز استفاده می‌شود.
+- `MainActivity.onResume` هنگام بازگشت به Foreground، وضعیت runtime سرویس را با درخواست پایدار کاربر تطبیق می‌دهد؛ شروع سرویس با guard سراسری در همان process از درخواست‌های هم‌زمان جلوگیری می‌کند.
+- UI و اعلان توقف از مسیر واحد `DataSyncService.requestStop` / `ACTION_STOP` عبور می‌کنند؛ مسیر توقف، watcher و polling را متوقف، Scheduler را لغو، Controller و Probe/Retry را متوقف و وضعیت پایدار Retry را پاک می‌کند. اگر سرویس از قبل توسط Android متوقف شده باشد، همان helper وضعیت پایدار را پاک می‌کند.
+- Android 15 `onTimeout` علت `ANDROID_DATA_SYNC_TIMEOUT` را ثبت می‌کند، وضعیت واقعی سرویس را خاموش و Notification موجود را حذف می‌کند؛ درخواست کاربر و وضعیت Retry برای راه‌اندازی مجدد مجاز از Activity حفظ می‌شوند.
+- `TsetmcApi` اتصال `HttpsURLConnection` مختص هر درخواست را در Cancellation handler نگه می‌دارد و در لغو Coroutine همان اتصال را disconnect می‌کند. Cancellation به‌عنوان خطای عادی شبکه به Recovery گزارش نمی‌شود.
+- تمام درخواست‌های HTTP، از جمله Probe، داخل `MarketDataRequestCoordinator` اجرا می‌شوند؛ Probe فقط Recovery Gate را bypass می‌کند و سقف هم‌زمانی چهار درخواست را bypass نمی‌کند. wrapperهای بیرونی `MarketDataReceiver` و `ShortEngineScheduler` حذف شدند تا permit تو در تو ایجاد نشود؛ تمام درخواست‌ها از مرز مشترک HTTP محدود می‌شوند.
+- رویدادهای `NetworkCallback` صرفاً trigger برای خواندن مجدد `activeNetwork` هستند؛ شماره نسخه رویداد از اعمال نتیجه محاسبه‌شده توسط callback قدیمی جلوگیری می‌کند.
+- هیچ تغییر در الگوریتم موتور، فاصله Refresh، schema آرشیو، Outbox یا dependency انجام نشد. Build و Test طبق دستور اجرا نشدند.

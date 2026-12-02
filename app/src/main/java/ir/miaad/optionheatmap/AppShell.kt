@@ -2,7 +2,6 @@ package ir.miaad.optionheatmap
 
 import android.content.Intent
 import android.provider.Settings
-import androidx.core.content.ContextCompat
 import ir.miaad.optionheatmap.core.alerts.AlertCenter
 import ir.miaad.optionheatmap.core.data.WatchlistRepository
 import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
@@ -142,15 +141,11 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
                                 },
                                 onSave = { updated ->
                                     scope.launch {
-                                        val monitoringChanged = settings.monitoringEnabled != updated.monitoringEnabled
+                                        val monitoringChanged = settings.monitoringRequested != updated.monitoringRequested
                                         SettingsRepository.save(updated)
                                         if (monitoringChanged) {
-                                            val serviceIntent = Intent(context, DataSyncService::class.java)
-                                            if (updated.monitoringEnabled) {
-                                                ContextCompat.startForegroundService(context, serviceIntent)
-                                            } else {
-                                                context.stopService(serviceIntent)
-                                            }
+                                            if (updated.monitoringRequested) DataSyncService.requestStart(context)
+                                            else DataSyncService.requestStop(context)
                                         }
                                         settingsOpen = false
                                     }

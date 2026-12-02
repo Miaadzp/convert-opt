@@ -7,10 +7,12 @@ import ir.miaad.optionheatmap.core.monitor.BestLimit1
 import ir.miaad.optionheatmap.core.monitor.BestLimits5
 import ir.miaad.optionheatmap.core.monitor.OrderBookLevel
 import ir.miaad.optionheatmap.core.monitor.DayLimits
+import ir.miaad.optionheatmap.core.data.MarketDataRequestCoordinator
 import ir.miaad.optionheatmap.core.monitor.PriceInfo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -21,6 +23,8 @@ import javax.net.ssl.X509TrustManager
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
 import java.net.URL
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import java.net.URLEncoder
 import java.util.concurrent.ConcurrentHashMap
 
@@ -295,82 +299,100 @@ class TsetmcApi {
         reportConnection: Boolean = true
     ): JSONObject {
         if (!bypassRecoveryGate) ConnectionRecoveryController.awaitRequestPermission()
-        return withContext(Dispatchers.IO) {
         val url = BASE_URL + path
-        val startedAt = System.currentTimeMillis()
-        requestTraces.remove(url)
-        var statusCode: Int? = null
-        var contentType: String? = null
-        var bodyBytes = -1
-        DiagnosticLog.i(TAG, "HTTP_START time=$startedAt url=$url")
 
-        val connection = (URL(url).openConnection() as HttpsURLConnection).apply {
-            // Debug-only certificate-chain bypass, restricted to the exact TSETMC API host.
-            // Hostname verification is deliberately left at the platform default.
-            if (BuildConfig.TSETMC_TRUST_ALL && urlHostIsAllowedForDebug(url)) {
-                sslSocketFactory = debugTrustAllSocketFactory
+        // Every TSETMC request, including the recovery Probe, shares the same four permits.
+        // The Probe bypasses only the recovery gate, never this global network coordinator.
+        return MarketDataRequestCoordinator.execute(url) {
+            withContext(Dispatchers.IO) {
+                suspendCancellableCoroutine { continuation ->
+                    val startedAt = System.currentTimeMillis()
+                    requestTraces.remove(url)
+                    var statusCode: Int? = null
+                    var contentType: String? = null
+                    var bodyBytes = -1
+                    val connection = (URL(url).openConnection() as HttpsURLConnection).apply {
+                        // Debug-only certificate-chain bypass, restricted to the exact TSETMC API host.
+                        // Hostname verification is deliberately left at the platform default.
+                        if (BuildConfig.TSETMC_TRUST_ALL && urlHostIsAllowedForDebug(url)) {
+                            sslSocketFactory = debugTrustAllSocketFactory
+                        }
+                        requestMethod = "GET"
+                        connectTimeout = TIMEOUT_MS
+                        readTimeout = TIMEOUT_MS
+                        setRequestProperty("Accept", "application/json")
+                        setRequestProperty("User-Agent", "Mozilla/5.0 OptionHeatmap Android")
+                    }
+                    val cancellationHandle = continuation.invokeOnCancellation {
+                        // This connection belongs only to this request; never disconnect shared requests.
+                        runCatching { connection.disconnect() }
+                        DiagnosticLog.i(TAG, "HTTP_CANCEL url=$url")
+                    }
+
+                    try {
+                        if (!continuation.isActive) throw CancellationException("HTTP request cancelled")
+                        DiagnosticLog.i(TAG, "HTTP_START time=$startedAt url=$url")
+                        statusCode = connection.responseCode
+                        if (reportConnection) ConnectionRecoveryController.onTsetmcHttpResponse(statusCode!!)
+                        contentType = connection.contentType
+                        val stream = if (statusCode in 200..299) connection.inputStream else connection.errorStream
+                        val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                        bodyBytes = body.toByteArray(Charsets.UTF_8).size
+                        val duration = System.currentTimeMillis() - startedAt
+                        DiagnosticLog.i(TAG, "HTTP_RESPONSE url=$url status=$statusCode contentType=$contentType bodyBytes=$bodyBytes durationMs=$duration")
+
+                        if (statusCode !in 200..299) {
+                            throw IOException("TSETMC HTTP $statusCode: ${body.take(160)}")
+                        }
+                        if (body.isBlank()) throw IOException("پاسخ خالی از TSETMC")
+
+                        val json = try {
+                            JSONObject(body)
+                        } catch (parseError: Exception) {
+                            DiagnosticLog.e(TAG, "JSON_PARSE_ERROR url=$url bodyBytes=$bodyBytes", parseError)
+                            throw parseError
+                        }
+                        DiagnosticLog.i(TAG, "JSON_PARSE_OK url=$url rootKeys=${json.keys().asSequence().toList()}")
+                        requestTraces[url] = TsetmcRequestTrace(
+                            url = url,
+                            httpCode = statusCode,
+                            startedAtMs = startedAt,
+                            finishedAtMs = System.currentTimeMillis()
+                        )
+                        continuation.resume(json)
+                    } catch (cancelled: CancellationException) {
+                        continuation.cancel(cancelled)
+                    } catch (error: Exception) {
+                        if (!continuation.isActive) {
+                            val cancelled = CancellationException("HTTP request cancelled").apply { initCause(error) }
+                            continuation.cancel(cancelled)
+                        } else {
+                            if (reportConnection) ConnectionRecoveryController.onTsetmcRequestFailure(statusCode)
+                            val duration = System.currentTimeMillis() - startedAt
+                            val causes = generateSequence(error as Throwable?) { it.cause }
+                                .map { "${it.javaClass.name}: ${it.message}" }
+                                .joinToString(" <- ")
+                            requestTraces[url] = TsetmcRequestTrace(
+                                url = url,
+                                httpCode = statusCode,
+                                startedAtMs = startedAt,
+                                finishedAtMs = System.currentTimeMillis(),
+                                exceptionClass = error.javaClass.name,
+                                errorMessage = error.message,
+                                causeChain = causes
+                            )
+                            DiagnosticLog.e(
+                                TAG,
+                                "HTTP_FAILURE url=$url status=${statusCode ?: "UNAVAILABLE"} contentType=$contentType bodyBytes=$bodyBytes durationMs=$duration exception=${error.javaClass.name} message=${error.message} causes=$causes\\n${DiagnosticLog.stackTrace(error)}"
+                            )
+                            continuation.resumeWithException(error)
+                        }
+                    } finally {
+                        cancellationHandle.dispose()
+                        connection.disconnect()
+                    }
+                }
             }
-            requestMethod = "GET"
-            connectTimeout = TIMEOUT_MS
-            readTimeout = TIMEOUT_MS
-            setRequestProperty("Accept", "application/json")
-            setRequestProperty("User-Agent", "Mozilla/5.0 OptionHeatmap Android")
-        }
-
-        try {
-            statusCode = connection.responseCode
-            if (reportConnection) ConnectionRecoveryController.onTsetmcHttpResponse(statusCode!!)
-            contentType = connection.contentType
-            val stream = if (statusCode in 200..299) connection.inputStream else connection.errorStream
-            val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            bodyBytes = body.toByteArray(Charsets.UTF_8).size
-            val duration = System.currentTimeMillis() - startedAt
-            DiagnosticLog.i(TAG, "HTTP_RESPONSE url=$url status=$statusCode contentType=$contentType bodyBytes=$bodyBytes durationMs=$duration")
-
-            if (statusCode !in 200..299) {
-                throw IOException("TSETMC HTTP $statusCode: ${body.take(160)}")
-            }
-            if (body.isBlank()) throw IOException("پاسخ خالی از TSETMC")
-
-            val json = try {
-                JSONObject(body)
-            } catch (parseError: Exception) {
-                DiagnosticLog.e(TAG, "JSON_PARSE_ERROR url=$url bodyBytes=$bodyBytes", parseError)
-                throw parseError
-            }
-            DiagnosticLog.i(TAG, "JSON_PARSE_OK url=$url rootKeys=${json.keys().asSequence().toList()}")
-            requestTraces[url] = TsetmcRequestTrace(
-                url = url,
-                httpCode = statusCode,
-                startedAtMs = startedAt,
-                finishedAtMs = System.currentTimeMillis()
-            )
-            json
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            if (reportConnection) ConnectionRecoveryController.onTsetmcRequestFailure(statusCode)
-            val duration = System.currentTimeMillis() - startedAt
-            val causes = generateSequence(error as Throwable?) { it.cause }
-                .map { "${it.javaClass.name}: ${it.message}" }
-                .joinToString(" <- ")
-            requestTraces[url] = TsetmcRequestTrace(
-                url = url,
-                httpCode = statusCode,
-                startedAtMs = startedAt,
-                finishedAtMs = System.currentTimeMillis(),
-                exceptionClass = error.javaClass.name,
-                errorMessage = error.message,
-                causeChain = causes
-            )
-            DiagnosticLog.e(
-                TAG,
-                "HTTP_FAILURE url=$url status=${statusCode ?: "UNAVAILABLE"} contentType=$contentType bodyBytes=$bodyBytes durationMs=$duration exception=${error.javaClass.name} message=${error.message} causes=$causes\n${DiagnosticLog.stackTrace(error)}"
-            )
-            throw error
-        } finally {
-            connection.disconnect()
-        }
         }
     }
 

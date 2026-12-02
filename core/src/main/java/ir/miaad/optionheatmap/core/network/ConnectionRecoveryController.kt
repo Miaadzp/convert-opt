@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.atomic.AtomicLong
 
 enum class ConnectionRecoveryPhase { STOPPED, STARTING, DEVICE_OFFLINE, VERIFYING, RETRYING, CONNECTED, RECOVERED }
 
@@ -44,6 +45,7 @@ object ConnectionRecoveryController {
     private const val TAG = "OH-ConnectionRecovery"
     private const val RECOVERED_DISPLAY_MS = 3_000L
     private val mutex = Mutex()
+    private val connectivityEventVersion = AtomicLong(0L)
     private val mutableStatus = MutableStateFlow(ConnectionRecoveryStatus())
     val status: StateFlow<ConnectionRecoveryStatus> = mutableStatus.asStateFlow()
 
@@ -176,13 +178,11 @@ object ConnectionRecoveryController {
     private fun registerNetworkCallback() {
         val manager = connectivityManager ?: return
         val callback = object : ConnectivityManager.NetworkCallback() {
+            // Callback payloads can describe a network that is no longer the default.
+            // Always re-read the device's current default network instead of trusting the event.
             override fun onAvailable(network: Network) = refreshConnectivity()
-            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-                updateConnectivity(
-                    capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                        capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-                )
-            }
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) =
+                refreshConnectivity()
             override fun onLost(network: Network) = refreshConnectivity()
         }
         try {
@@ -201,13 +201,12 @@ object ConnectionRecoveryController {
     }
 
     private fun refreshConnectivity() {
-        scope?.launch { updateConnectivity(hasValidatedInternet()) }
-    }
-
-    private fun updateConnectivity(validated: Boolean) {
+        val eventVersion = connectivityEventVersion.incrementAndGet()
         scope?.launch {
+            // Read capabilities from activeNetwork, never from a possibly stale callback Network.
+            val validated = hasValidatedInternet()
             mutex.withLock {
-                if (!running || !initialized) return@withLock
+                if (!running || !initialized || eventVersion != connectivityEventVersion.get()) return@withLock
                 val wasValidated = internetValidated
                 internetValidated = validated
                 if (!validated) {

@@ -73,8 +73,8 @@ fun SettingsScreen(
             Text("تنظیمات", fontSize = 18.sp)
             TextButton(onClick = onClose) { Text("بستن") }
         }
-        SettingSwitch("رصد روشن / خاموش", draft.monitoringEnabled) {
-            draft = draft.copy(monitoringEnabled = it)
+        SettingSwitch("رصد روشن / خاموش", draft.monitoringRequested) {
+            draft = draft.copy(monitoringRequested = it)
         }
         Button(onClick = onOpenCalendar, modifier = Modifier.fillMaxWidth()) {
             Text("تقویم تعطیلات")

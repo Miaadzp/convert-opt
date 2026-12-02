@@ -1,7 +1,6 @@
 package ir.miaad.optionheatmap.core.service
 
 import ir.miaad.optionheatmap.core.data.InstrumentRepository
-import ir.miaad.optionheatmap.core.data.MarketDataRequestCoordinator
 import ir.miaad.optionheatmap.core.data.WatchlistItem
 import ir.miaad.optionheatmap.core.data.WatchlistRepository
 import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
@@ -165,14 +164,10 @@ class ShortEngineScheduler(
         return supervisorScope {
         // Independent endpoints start concurrently. A failed endpoint must not cancel the other request.
         val bestRequest = async {
-            MarketDataRequestCoordinator.execute("BestLimits/${item.insCode}") {
-                repository.fetchBestLimits(item.insCode)
-            }
+            repository.fetchBestLimits(item.insCode)
         }
         val priceRequest = async {
-            MarketDataRequestCoordinator.execute("ClosingPrice/GetClosingPriceInfo/${item.insCode}") {
-                repository.fetchPriceInfo(item.insCode)
-            }
+            repository.fetchPriceInfo(item.insCode)
         }
         val shortResult = flowEngine.process(
             item.symbol,
@@ -190,19 +185,13 @@ class ShortEngineScheduler(
         return supervisorScope {
         // ClientType failure skips only this symbol's Smart Money cycle and leaves sibling requests isolated.
         val bestRequest = async {
-            MarketDataRequestCoordinator.execute("BestLimits/${item.insCode}") {
-                repository.fetchBestLimits(item.insCode)
-            }
+            repository.fetchBestLimits(item.insCode)
         }
         val priceRequest = async {
-            MarketDataRequestCoordinator.execute("ClosingPrice/GetClosingPriceInfo/${item.insCode}") {
-                repository.fetchPriceInfo(item.insCode)
-            }
+            repository.fetchPriceInfo(item.insCode)
         }
         val clientRequest = async {
-            MarketDataRequestCoordinator.execute("ClientType/GetClientType/${item.insCode}/1/0") {
-                repository.fetchClientType(item.insCode)
-            }
+            repository.fetchClientType(item.insCode)
         }
         val shortResult = smartMoneyEngine.process(
             item.symbol,

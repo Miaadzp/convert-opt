@@ -1,7 +1,6 @@
 package ir.miaad.optionheatmap
 
 import android.Manifest
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -53,12 +52,6 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
 
-        // سرویس فقط وقتی تنظیم پایدار رصد روشن باشد شروع می‌شود.
-        lifecycleScope.launch {
-            if (SettingsRepository.settings.first().monitoringEnabled) startDataService()
-            else stopService(Intent(this@MainActivity, DataSyncService::class.java))
-        }
-
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
             != PackageManager.PERMISSION_GRANTED
@@ -71,22 +64,31 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun startDataService() {
-        try {
-            DiagnosticLog.i(TAG, "Requesting DataSyncService start")
-            val intent = Intent(this, DataSyncService::class.java)
-            ContextCompat.startForegroundService(this, intent)
-        } catch (error: Exception) {
-            DiagnosticLog.e(TAG, "Could not start DataSyncService", error)
+    override fun onResume() {
+        super.onResume()
+        lifecycleScope.launch {
+            val settings = SettingsRepository.settings.first()
+            val serviceActive = DataSyncService.isServiceActive()
+            if (settings.monitoringRequested && !serviceActive) {
+                val stopReason = SettingsRepository.readServiceStopReason()
+                DiagnosticLog.i(
+                    TAG,
+                    "Foreground return: requested=${settings.monitoringRequested} runtimeActive=$serviceActive persistedActive=${settings.monitoringEnabled} stopReason=${stopReason ?: "none"}"
+                )
+                startDataService()
+            } else if (!settings.monitoringRequested) {
+                DataSyncService.requestStop(this@MainActivity)
+            }
         }
     }
 
-    @Suppress("unused")
-    private fun stopDataService() {
-        val intent = Intent(this, DataSyncService::class.java).apply {
-            action = DataSyncService.ACTION_STOP
+    private fun startDataService() {
+        try {
+            DiagnosticLog.i(TAG, "Checking DataSyncService on foreground return")
+            DataSyncService.requestStart(this)
+        } catch (error: Exception) {
+            DiagnosticLog.e(TAG, "Could not start DataSyncService", error)
         }
-        startService(intent)
     }
 
     private companion object {

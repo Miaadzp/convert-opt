@@ -309,3 +309,14 @@ EngineObservation:
 - شمارنده، زمان تلاش بعدی و پرچم عدم دسترسی TSETMC در DataStore موجود SettingsRepository ذخیره می‌شوند؛ START_STICKY در راه‌اندازی مجدد سرویس این وضعیت را بازیابی می‌کند.
 - اعلان وضعیت از همان `data_sync_channel` و Notification ID برابر 1001 استفاده می‌کند. callback زمان‌پایان Android 15+ سرویس را پاک‌سازی و اعلان را حذف می‌کند؛ سهمیه شش‌ساعته دور زده نمی‌شود.
 - این تصمیم تضمین اجرای دائمی پس از force-stop، توقف سیستم‌عامل یا پایان سهمیه Foreground Service ایجاد نمی‌کند.
+
+
+## ADR-007 — چرخه عمر سرویس و یکپارچگی درخواست‌های شبکه
+- وضعیت: **پیاده‌سازی‌شده؛ Build و Test عمداً اجرا نشده‌اند.**
+- `monitoringRequested` قصد پایدار کاربر و `monitoringEnabled` وضعیت واقعی فعال سرویس را نگه می‌دارند؛ این دو مقدار نباید یکی فرض شوند.
+- بعد از Android 15 `dataSync` timeout، سرویس علت توقف را ثبت و وضعیت واقعی را خاموش می‌کند؛ قصد کاربر و وضعیت Retry باقی می‌مانند تا Activity قابل‌مشاهده بتواند در صورت مجازبودن سرویس را دوباره شروع کند.
+- توقف کاربر از یک مسیر واحد انجام می‌شود و تمام jobها، gate waiters، Probe و Retry را لغو و وضعیت پایدار Retry را پاک می‌کند.
+- هر `HttpsURLConnection` متعلق به یک درخواست است؛ cancellation همان اتصال را disconnect می‌کند و به درخواست‌های دیگر دست نمی‌زند.
+- تمام درخواست‌های TSETMC، شامل Probe، در مرز `TsetmcApi.getJson` از `MarketDataRequestCoordinator` عبور می‌کنند. wrapperهای قدیمی در `MarketDataReceiver` و `ShortEngineScheduler` حذف شده‌اند تا permit تو در تو ایجاد نشود. Probe فقط Recovery Gate را دور می‌زند؛ سقف چهار درخواست هم‌زمان در همه مسیرها حفظ می‌شود.
+- رویدادهای callback شبکه با خواندن `ConnectivityManager.activeNetwork` و نسخه رویداد اعتبارسنجی می‌شوند؛ payload مربوط به شبکه قدیمی مستقیماً وضعیت شبکه پیش‌فرض را تغییر نمی‌دهد.
+- این ADR سهمیه Android را دور نمی‌زند و اجرای دائمی در پس‌زمینه را تضمین نمی‌کند.

@@ -17,12 +17,14 @@ data class AppSettings(
     val notifyVolumeSpike: Boolean = true,
     val soundEnabled: Boolean = true,
     val vibrationEnabled: Boolean = true,
-    val monitoringEnabled: Boolean = true,
+    val monitoringEnabled: Boolean = false,
     val feedbackMasterEnabled: Boolean = true,
     val flowRefreshSeconds: Int = 10,
     val smartRefreshSeconds: Int = 15,
     val flowMidRefreshSeconds: Int = 60,
-    val smartMidRefreshSeconds: Int = 60
+    val smartMidRefreshSeconds: Int = 60,
+    /** Actual service state; distinct from the user's monitoring preference. */
+    val monitoringRequested: Boolean = true
 ) {
     fun validateShortRefreshSettings() {
         require(flowRefreshSeconds in 5..120) { "فاصله جریان سفارش باید بین 5 تا 120 ثانیه باشد" }

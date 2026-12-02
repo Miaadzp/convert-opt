@@ -6,12 +6,14 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.content.Context
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import ir.miaad.optionheatmap.core.alerts.AlertCenter
 import ir.miaad.optionheatmap.core.calendar.WorkCalendarRepository
 import ir.miaad.optionheatmap.core.monitor.MonitorDataStore
@@ -32,6 +34,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 
 class DataSyncService : Service() {
     private val serviceScope = CoroutineScope(Dispatchers.Default + SupervisorJob())
@@ -46,11 +49,56 @@ class DataSyncService : Service() {
         const val CHANNEL_ID = "data_sync_channel"
         const val NOTIFICATION_ID = 1001
         const val ACTION_STOP = "ir.miaad.optionheatmap.STOP_SERVICE"
+        private const val EXTRA_FORCE_DISABLE = "force_disable_monitoring"
         private const val POLL_INTERVAL_MS = 10_000L
+        private val startRequestPending = AtomicBoolean(false)
+        @Volatile private var serviceInstanceActive = false
+        @Volatile private var serviceStopping = false
+        @Volatile private var restartRequestedAfterStop = false
+
+        fun requestStart(context: Context) {
+            if (serviceInstanceActive) {
+                if (serviceStopping) restartRequestedAfterStop = true
+                return
+            }
+            if (!startRequestPending.compareAndSet(false, true)) return
+            try {
+                ContextCompat.startForegroundService(
+                    context.applicationContext,
+                    Intent(context.applicationContext, DataSyncService::class.java)
+                )
+            } catch (error: Exception) {
+                startRequestPending.set(false)
+                throw error
+            }
+        }
+
+        fun isServiceActive(): Boolean = serviceInstanceActive && !serviceStopping
+
+        fun requestStop(context: Context) {
+            restartRequestedAfterStop = false
+            if (!serviceInstanceActive) {
+                // Even if Android already destroyed the service, an explicit user stop
+                // must clear persisted retry state and mark the actual service inactive.
+                SettingsRepository.initialize(context.applicationContext)
+                CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
+                    SettingsRepository.clearRecoveryIfMonitoringDisabled()
+                }
+                return
+            }
+            val intent = Intent(context.applicationContext, DataSyncService::class.java).apply {
+                action = ACTION_STOP
+            }
+            context.applicationContext.startService(intent)
+        }
     }
 
     override fun onCreate() {
         super.onCreate()
+        serviceInstanceActive = true
+        serviceStopping = false
+        restartRequestedAfterStop = false
+        startRequestPending.set(false)
         SettingsRepository.initialize(this)
         WatchlistRepository.initialize(this)
         WorkCalendarRepository.initialize(this)
@@ -61,14 +109,20 @@ class DataSyncService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startRequestPending.set(false)
         if (intent?.action == ACTION_STOP) {
+            val forceDisable = intent.getBooleanExtra(EXTRA_FORCE_DISABLE, false)
             serviceScope.launch {
-                pollingJob?.cancel()
-                shortEngineScheduler.stop()
-                ConnectionRecoveryController.stop(clearPersistedState = true)
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
-                stopSelfResult(startId)
+                if (forceDisable) {
+                    restartRequestedAfterStop = false
+                    SettingsRepository.setMonitoringRequested(false)
+                }
+                // A queued UI stop must not override a newer user request to resume monitoring.
+                if (SettingsRepository.settings.first().monitoringRequested) {
+                    if (serviceStopping) restartRequestedAfterStop = true
+                    return@launch
+                }
+                stopMonitoring("USER_STOP", startId, clearRetryState = true)
             }
             return START_NOT_STICKY
         }
@@ -79,10 +133,18 @@ class DataSyncService : Service() {
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
-        ConnectionRecoveryController.start(this, serviceScope) { status ->
-            updateNotification(status.notificationText())
+        serviceScope.launch {
+            if (!SettingsRepository.settings.first().monitoringRequested) {
+                stopMonitoring("USER_DISABLED", startId, clearRetryState = true)
+                return@launch
+            }
+            ConnectionRecoveryController.start(this@DataSyncService, serviceScope) { status ->
+                updateNotification(status.notificationText())
+            }
+            SettingsRepository.setMonitoringServiceActive(true)
+            SettingsRepository.clearServiceStopReason()
+            startPolling()
         }
-        startPolling()
         return START_STICKY
     }
 
@@ -90,7 +152,7 @@ class DataSyncService : Service() {
         shortEngineScheduler.start(serviceScope)
         if (monitoringWatcherJob?.isActive != true) {
             monitoringWatcherJob = serviceScope.launch {
-                SettingsRepository.settings.map { it.monitoringEnabled }.distinctUntilChanged().collect { enabled ->
+                SettingsRepository.settings.map { it.monitoringRequested }.distinctUntilChanged().collect { enabled ->
                     if (!enabled) stopForMonitoringDisabled()
                 }
             }
@@ -131,22 +193,61 @@ class DataSyncService : Service() {
     }
 
     private suspend fun stopForMonitoringDisabled() {
+        stopMonitoring("USER_DISABLED", startId = null, clearRetryState = true)
+    }
+
+    private suspend fun stopMonitoring(reason: String, startId: Int?, clearRetryState: Boolean) {
         val shouldStop = synchronized(stopLock) {
             if (monitoringStopStarted) false else {
                 monitoringStopStarted = true
+                serviceStopping = true
                 true
             }
         }
-        if (!shouldStop) return
+        if (shouldStop && clearRetryState && SettingsRepository.settings.first().monitoringRequested) {
+            // A newer enable request may arrive between the UI setting write and stop delivery.
+            synchronized(stopLock) {
+                monitoringStopStarted = false
+                serviceStopping = false
+            }
+            SettingsRepository.setMonitoringServiceActive(true)
+            SettingsRepository.clearServiceStopReason()
+            ConnectionRecoveryController.start(this, serviceScope) { status ->
+                updateNotification(status.notificationText())
+            }
+            startPolling()
+            return
+        }
+
+        if (!shouldStop) {
+            // A user stop may race with an Android timeout cleanup. Explicit stop
+            // still wins and must clear the persisted retry state.
+            if (clearRetryState) {
+                ConnectionRecoveryController.stop(clearPersistedState = true)
+                SettingsRepository.setMonitoringServiceActive(false)
+                SettingsRepository.recordServiceStopReason(reason)
+            }
+            return
+        }
+
+        pollingJob?.cancel()
+        pollingJob = null
+        monitoringWatcherJob = null
         shortEngineScheduler.stop()
-        ConnectionRecoveryController.stop(clearPersistedState = true)
+        if (clearRetryState) ConnectionRecoveryController.stop(clearPersistedState = true)
+        else ConnectionRecoveryController.stopImmediately()
+        SettingsRepository.setMonitoringServiceActive(false)
+        SettingsRepository.recordServiceStopReason(reason)
         stopForeground(STOP_FOREGROUND_REMOVE)
         getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
-        stopSelf()
+        if (startId != null) stopSelfResult(startId) else stopSelf()
     }
 
     private fun buildNotification(content: String): Notification {
-        val stopIntent = Intent(this, DataSyncService::class.java).apply { action = ACTION_STOP }
+        val stopIntent = Intent(this, DataSyncService::class.java).apply {
+            action = ACTION_STOP
+            putExtra(EXTRA_FORCE_DISABLE, true)
+        }
         val stopPendingIntent = PendingIntent.getService(
             this, 0, stopIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -191,25 +292,55 @@ class DataSyncService : Service() {
 
     // Android 15+ invokes this after the dataSync foreground-service time quota.
     override fun onTimeout(startId: Int, fgsType: Int) {
+        val shouldHandle = synchronized(stopLock) {
+            if (monitoringStopStarted) false else {
+                monitoringStopStarted = true
+                serviceStopping = true
+                true
+            }
+        }
+        if (!shouldHandle) {
+            stopSelf(startId)
+            return
+        }
         pollingJob?.cancel()
+        pollingJob = null
+        monitoringWatcherJob?.cancel()
+        monitoringWatcherJob = null
         shortEngineScheduler.stop()
+        // Preserve the user's requested state and the pending retry timestamp.
+        // The Activity may restart the service when it next becomes visible.
         ConnectionRecoveryController.stopImmediately()
         stopForeground(STOP_FOREGROUND_REMOVE)
         getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
-        serviceScope.cancel()
+        CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
+            runCatching {
+                SettingsRepository.setMonitoringServiceActive(false)
+                SettingsRepository.recordServiceStopReason("ANDROID_DATA_SYNC_TIMEOUT")
+            }.onFailure { DiagnosticLog.e("OH-DataSync", "Could not persist Android dataSync timeout state", it) }
+        }
+        // Stop inside the Android timeout callback window; persistence runs independently
+        // of the service scope so onDestroy cannot cancel the stop-reason write.
         releaseWakeLock()
         stopSelf(startId)
     }
 
     override fun onDestroy() {
         pollingJob?.cancel()
+        monitoringWatcherJob?.cancel()
         shortEngineScheduler.stop()
         ConnectionRecoveryController.stopImmediately()
         stopForeground(STOP_FOREGROUND_REMOVE)
         getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
         serviceScope.cancel()
         releaseWakeLock()
+        serviceInstanceActive = false
+        serviceStopping = false
+        startRequestPending.set(false)
+        val restartAfterStop = restartRequestedAfterStop
+        restartRequestedAfterStop = false
         super.onDestroy()
+        if (restartAfterStop) requestStart(this)
     }
 
     private fun ConnectionRecoveryStatus.notificationText(): String = when (phase) {

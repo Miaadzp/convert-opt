@@ -87,7 +87,7 @@ interface ArchiveDao {
     suspend fun getOldestPendingOutbox(limit: Int): List<ArchiveOutboxEntity>
 
     @Query("DELETE FROM archive_outbox WHERE queue_id IN (:queueIds)")
-    suspend fun deleteOutboxRows(queueIds: List<Long>)
+    suspend fun deleteOutboxRows(queueIds: List<Long>): Int
 
     @Insert
     suspend fun insertOutboxEvictionAudits(entities: List<ArchiveOutboxEvictionAuditEntity>)

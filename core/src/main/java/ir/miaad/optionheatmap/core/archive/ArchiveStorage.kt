@@ -130,11 +130,22 @@ class ArchiveStorage(
                     }
                 }
 
-                val oldest = dao.getOldestPendingOutbox(
+                val requiredBytes = usedBytes -
+                    (ArchiveOutboxCapacityPolicy.CAPACITY_BYTES - payloadBytes)
+                val candidates = dao.getOldestPendingOutbox(
                     ArchiveOutboxCapacityPolicy.DELETE_BATCH_SIZE
                 )
-                if (oldest.isEmpty()) {
+                if (candidates.isEmpty()) {
                     return@withTransaction ArchiveEnqueueResult.CAPACITY_UNAVAILABLE
+                }
+
+                // Delete only the oldest prefix needed to free this batch's share.
+                val oldest = mutableListOf<ArchiveOutboxEntity>()
+                var freedBytes = 0L
+                for (candidate in candidates) {
+                    oldest += candidate
+                    freedBytes += candidate.payloadSizeBytes
+                    if (freedBytes >= requiredBytes) break
                 }
 
                 val batchId = java.util.UUID.randomUUID().toString()
@@ -153,7 +164,10 @@ class ArchiveStorage(
                     )
                 }
                 dao.insertOutboxEvictionAudits(auditRows)
-                dao.deleteOutboxRows(oldest.map { it.queueId })
+                val deletedCount = dao.deleteOutboxRows(oldest.map { it.queueId })
+                check(deletedCount == oldest.size) {
+                    "Outbox eviction audit does not match the deleted row count"
+                }
                 null
             }
 

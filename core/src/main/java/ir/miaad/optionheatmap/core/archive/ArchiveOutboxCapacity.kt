@@ -50,8 +50,8 @@ internal object ArchiveOutboxPayloadSizer {
                 (fullName?.utf8Size() ?: 0L)
 
         // timestamp, score, price, epoch day, minute index, queued-at timestamp
-        val numericBytes = 8L + 8L + 8L + 8L + 4L + 8L +
-            if (orderIndex == null) 0L else 4L
+        val optionalOrderIndexBytes = if (orderIndex == null) 0L else 4L
+        val numericBytes = 8L + 8L + 8L + 8L + 4L + 8L + optionalOrderIndexBytes
 
         // Keep the sizing contract explicit and aligned with the persisted row.
         require(minuteIndex >= 0)

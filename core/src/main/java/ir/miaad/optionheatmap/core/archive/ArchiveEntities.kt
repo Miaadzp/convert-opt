@@ -176,7 +176,7 @@ data class ArchiveOutboxEntity(
     val orderIndex: Int?,
     @ColumnInfo(name = "queued_at_ms")
     val queuedAtMs: Long,
-    @ColumnInfo(name = "payload_size_bytes")
+    @ColumnInfo(name = "payload_size_bytes", defaultValue = "0")
     val payloadSizeBytes: Long
 )
 

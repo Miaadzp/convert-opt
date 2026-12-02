@@ -86,21 +86,21 @@ object ConnectionRecoveryController {
     }
 
     fun onTsetmcHttpResponse(httpCode: Int) {
-        if (httpCode == 429 || httpCode >= 500) markUnavailable() else if (httpCode in 200..499) markAvailable()
+        if (httpCode in 200..299) markAvailable() else markUnavailable()
     }
 
     fun onTsetmcRequestFailure(httpCode: Int? = null) {
-        if (httpCode != null && httpCode in 400..499 && httpCode != 429) markAvailable() else markUnavailable()
+        if (httpCode != null && httpCode in 200..299) markAvailable() else markUnavailable()
     }
 
     fun reportMarketDataAttempt(statuses: List<ConnectionEndpointStatus>) {
         val serverResponded = statuses.any { result ->
-            result.success || (result.httpCode != null && result.httpCode in 200..499 && result.httpCode != 429)
+            result.success || (result.httpCode != null && result.httpCode in 200..299)
         }
         if (serverResponded) {
             markAvailable()
         } else if (statuses.isNotEmpty() && statuses.all { result ->
-                !result.success && (result.httpCode == null || result.httpCode == 429 || result.httpCode >= 500)
+                !result.success && (result.httpCode == null || result.httpCode !in 200..299)
             }) {
             DiagnosticLog.w(TAG, "MARKET_DATA_ALL_ENDPOINTS_FAILED details=" +
                 statuses.joinToString { "${it.httpCode ?: "NO_HTTP"}:${it.errorMessage ?: "unknown"}" })

@@ -96,16 +96,13 @@ class FlowTablePresentationTest {
     }
 
     @Test fun switchingViewModeDoesNotMutateOrReplaceAnyEngineOutput() {
-        val before = listOf(flowShorts, flowMids, smartShorts, smartMids)
         project(OrderFlowViewMode.SHORT)
         project(OrderFlowViewMode.SHORT_AND_MID)
         project(OrderFlowViewMode.SHORT)
-        val after = listOf(flowShorts, flowMids, smartShorts, smartMids)
-        assertEquals(before, after)
-        assertSame(flowShortB, after[0]["B"])
-        assertSame(flowMidB, after[1]["B"])
-        assertSame(smartShortB, after[2]["B"])
-        assertSame(smartMidB, after[3]["B"])
+        assertSame(flowShortB, flowShorts["B"])
+        assertSame(flowMidB, flowMids["B"])
+        assertSame(smartShortB, smartShorts["B"])
+        assertSame(smartMidB, smartMids["B"])
     }
 
     @Test fun viewModeToggleChangesOnlyThePresentationMode() {
@@ -118,13 +115,16 @@ class FlowTablePresentationTest {
         val flowMidState = ShortEngineRegistry.flowMid.results
         val smartShortState = ShortEngineRegistry.smartMoney.results
         val smartMidState = ShortEngineRegistry.smartMoneyMid.results
-        val before = listOf(flowShortState.value, flowMidState.value, smartShortState.value, smartMidState.value)
-        projectFlowTableRows(watchlist, OrderFlowViewMode.SHORT, before[0], before[1], before[2], before[3])
-        projectFlowTableRows(watchlist, OrderFlowViewMode.SHORT_AND_MID, before[0], before[1], before[2], before[3])
-        assertSame(before[0], flowShortState.value)
-        assertSame(before[1], flowMidState.value)
-        assertSame(before[2], smartShortState.value)
-        assertSame(before[3], smartMidState.value)
+        val flowShortBefore = flowShortState.value
+        val flowMidBefore = flowMidState.value
+        val smartShortBefore = smartShortState.value
+        val smartMidBefore = smartMidState.value
+        projectFlowTableRows(watchlist, OrderFlowViewMode.SHORT, flowShortBefore, flowMidBefore, smartShortBefore, smartMidBefore)
+        projectFlowTableRows(watchlist, OrderFlowViewMode.SHORT_AND_MID, flowShortBefore, flowMidBefore, smartShortBefore, smartMidBefore)
+        assertSame(flowShortBefore, flowShortState.value)
+        assertSame(flowMidBefore, flowMidState.value)
+        assertSame(smartShortBefore, smartShortState.value)
+        assertSame(smartMidBefore, smartMidState.value)
     }
 
     private fun project(mode: OrderFlowViewMode) = projectFlowTableRows(watchlist, mode, flowShorts, flowMids, smartShorts, smartMids)

@@ -37,17 +37,23 @@ object MarketDataRequestCoordinator {
 
         try {
             val value = requestPermits.withPermit { request() }
-            deferred.complete(value)
+            withContext(NonCancellable) {
+                mutex.withLock {
+                    // Remove and complete atomically: callers arriving after this
+                    // cycle must create a new Deferred and fetch fresh data.
+                    if (inFlight[key] === deferred) inFlight.remove(key)
+                    deferred.complete(value)
+                }
+            }
             return value
         } catch (error: Throwable) {
-            deferred.completeExceptionally(error)
-            throw error
-        } finally {
             withContext(NonCancellable) {
                 mutex.withLock {
                     if (inFlight[key] === deferred) inFlight.remove(key)
+                    deferred.completeExceptionally(error)
                 }
             }
+            throw error
         }
     }
 }

@@ -113,6 +113,20 @@ object SettingsRepository {
         }
     }
 
+    suspend fun markMonitoringServiceStarted() {
+        requireNotNull(store) { "Initialize SettingsRepository first" }.edit { preferences ->
+            preferences[monitoringKey] = true
+            preferences.remove(serviceStopReasonKey)
+        }
+    }
+
+    suspend fun markMonitoringServiceStopped(reason: String) {
+        requireNotNull(store) { "Initialize SettingsRepository first" }.edit { preferences ->
+            preferences[monitoringKey] = false
+            preferences[serviceStopReasonKey] = reason
+        }
+    }
+
     suspend fun setMonitoringRequested(enabled: Boolean) {
         requireNotNull(store) { "Initialize SettingsRepository first" }.edit { preferences ->
             preferences[monitoringRequestedKey] = enabled

@@ -314,8 +314,8 @@ EngineObservation:
 ## ADR-007 — چرخه عمر سرویس و یکپارچگی درخواست‌های شبکه
 - وضعیت: **پیاده‌سازی‌شده؛ Build و Test عمداً اجرا نشده‌اند.**
 - `monitoringRequested` قصد پایدار کاربر و `monitoringEnabled` وضعیت واقعی فعال سرویس را نگه می‌دارند؛ این دو مقدار نباید یکی فرض شوند. Scheduler و polling سرویس بر اساس قصد کاربر فعال می‌مانند، نه صرفاً آخرین مقدار ذخیره‌شده وضعیت runtime.
-- بعد از Android 15 `dataSync` timeout، سرویس علت توقف را ثبت و وضعیت واقعی را خاموش می‌کند؛ قصد کاربر و وضعیت Retry باقی می‌مانند تا Activity قابل‌مشاهده بتواند در صورت مجازبودن سرویس را دوباره شروع کند.
-- توقف کاربر از یک مسیر واحد انجام می‌شود و تمام jobها، gate waiters، Probe و Retry را لغو و وضعیت پایدار Retry را پاک می‌کند.
+- بعد از Android 15 `dataSync` timeout، سرویس علت توقف را با یک DataStore edit اتمیک ثبت می‌کند و پیش از `stopSelf/onDestroy` حداکثر ۲ ثانیه برای آن فرصت می‌دهد؛ سپس Notification موجود را حذف می‌کند. Timeout بر Race توقف اولویت دارد؛ اگر درخواست کاربر روشن باشد Retry حفظ می‌شود و درخواست شروع مجدد تا پایان نمونه قبلی صف می‌ماند.
+- توقف کاربر از یک مسیر واحد انجام می‌شود و تمام jobها، gate waiters، Probe و Retry را لغو و وضعیت پایدار Retry را پاک می‌کند. پاک‌سازی تکراری فقط در صورت خاموش‌بودن مجدد `monitoringRequested` انجام می‌شود تا درخواست روشن‌شدن جدید کاربر حفظ شود.
 - هر `HttpsURLConnection` متعلق به یک درخواست است؛ cancellation همان اتصال را disconnect می‌کند و به درخواست‌های دیگر دست نمی‌زند.
 - تمام درخواست‌های TSETMC، شامل Probe، در مرز `TsetmcApi.getJson` از `MarketDataRequestCoordinator` عبور می‌کنند. wrapperهای قدیمی در `MarketDataReceiver` و `ShortEngineScheduler` حذف شده‌اند تا permit تو در تو ایجاد نشود. Probe فقط Recovery Gate را دور می‌زند؛ سقف چهار درخواست هم‌زمان در همه مسیرها حفظ می‌شود.
 - رویدادهای callback شبکه با خواندن `ConnectivityManager.activeNetwork` و نسخه رویداد اعتبارسنجی می‌شوند؛ payload مربوط به شبکه قدیمی مستقیماً وضعیت شبکه پیش‌فرض را تغییر نمی‌دهد.

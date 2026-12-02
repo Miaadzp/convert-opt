@@ -61,6 +61,7 @@ import ir.miaad.optionheatmap.monitoroption.MonitorRow
 import ir.miaad.optionheatmap.monitoroption.MonitorScreen
 import ir.miaad.optionheatmap.flowsmart.FlowOrderScreen
 import ir.miaad.optionheatmap.flowsmart.OrderFlowViewMode
+import ir.miaad.optionheatmap.flowsmart.SmartMoneyHelpScreen
 import ir.miaad.optionheatmap.monitoroption.QueueState
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -174,6 +175,10 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
                             )
                             tab == 2 -> FlowOrderScreen(
                                 watchlist = watchlist,
+                                viewMode = orderFlowViewMode,
+                                onViewModeChange = { orderFlowViewMode = it }
+                            )
+                            tab == 3 -> SmartMoneyHelpScreen(
                                 viewMode = orderFlowViewMode,
                                 onViewModeChange = { orderFlowViewMode = it }
                             )

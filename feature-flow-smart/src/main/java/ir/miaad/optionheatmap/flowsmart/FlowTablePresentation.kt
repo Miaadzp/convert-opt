@@ -3,51 +3,72 @@ package ir.miaad.optionheatmap.flowsmart
 import ir.miaad.optionheatmap.core.data.WatchlistItem
 import ir.miaad.optionheatmap.core.monitor.FlowEngineResult
 import ir.miaad.optionheatmap.core.monitor.FlowMidResult
+import ir.miaad.optionheatmap.core.monitor.SmartMoneyEngineResult
+import ir.miaad.optionheatmap.core.monitor.SmartMoneyMidResult
 
 enum class OrderFlowViewMode {
-    SHORT,
-    SHORT_AND_MID;
-
-    fun toggled(): OrderFlowViewMode =
-        if (this == SHORT) SHORT_AND_MID else SHORT
-
-    val showsMidColumns: Boolean
-        get() = this == SHORT_AND_MID
+    SHORT, SHORT_AND_MID;
+    fun toggled(): OrderFlowViewMode = if (this == SHORT) SHORT_AND_MID else SHORT
+    val showsMidColumns: Boolean get() = this == SHORT_AND_MID
 }
 
-enum class MidSignalTone {
-    POSITIVE,
-    NEGATIVE,
-    NEUTRAL
-}
+enum class OrderFlowRowType { FLOW_MID, FLOW_SHORT, SMART_MONEY_SHORT, SMART_MONEY_MID }
+enum class SignalTone { POSITIVE, NEGATIVE, NEUTRAL }
 
 data class FlowTableRow(
     val symbol: String,
     val insCode: String,
-    val shortResult: FlowEngineResult?,
-    val midResult: FlowMidResult?
+    val type: OrderFlowRowType,
+    val flowShortResult: FlowEngineResult? = null,
+    val flowMidResult: FlowMidResult? = null,
+    val smartMoneyShortResult: SmartMoneyEngineResult? = null,
+    val smartMoneyMidResult: SmartMoneyMidResult? = null
 )
 
 fun projectFlowTableRows(
     watchlist: List<WatchlistItem>,
-    shortResults: Map<String, FlowEngineResult>,
-    midResults: Map<String, FlowMidResult>
-): List<FlowTableRow> =
-    watchlist.asSequence()
-        .filter { it.enabled }
-        .map { item ->
-            FlowTableRow(
-                symbol = item.symbol,
-                insCode = item.insCode,
-                shortResult = shortResults[item.insCode],
-                midResult = midResults[item.insCode]
-            )
-        }
-        .toList()
+    viewMode: OrderFlowViewMode,
+    flowShortResults: Map<String, FlowEngineResult>,
+    flowMidResults: Map<String, FlowMidResult>,
+    smartMoneyShortResults: Map<String, SmartMoneyEngineResult>,
+    smartMoneyMidResults: Map<String, SmartMoneyMidResult>
+): List<FlowTableRow> = buildList {
+    watchlist.filter { it.enabled }.forEach { item ->
+        fun <T> matching(results: Map<String, T>, insCodeOf: (T) -> String): T? =
+            results[item.insCode]?.takeIf { insCodeOf(it) == item.insCode }
+        val flowShort = matching(flowShortResults) { it.insCode }
+        val flowMid = matching(flowMidResults) { it.insCode }
+        val smartShort = matching(smartMoneyShortResults) { it.insCode }
+        val smartMid = matching(smartMoneyMidResults) { it.insCode }
 
-fun midSignalTone(score: Double?): MidSignalTone = when {
-    score == null || !score.isFinite() -> MidSignalTone.NEUTRAL
-    score >= 3.0 -> MidSignalTone.POSITIVE
-    score <= -3.0 -> MidSignalTone.NEGATIVE
-    else -> MidSignalTone.NEUTRAL
+        if (viewMode == OrderFlowViewMode.SHORT_AND_MID) {
+            add(FlowTableRow(item.symbol, item.insCode, OrderFlowRowType.FLOW_MID, flowMidResult = flowMid))
+        }
+        add(FlowTableRow(item.symbol, item.insCode, OrderFlowRowType.FLOW_SHORT, flowShortResult = flowShort))
+        add(FlowTableRow(item.symbol, item.insCode, OrderFlowRowType.SMART_MONEY_SHORT, smartMoneyShortResult = smartShort))
+        if (viewMode == OrderFlowViewMode.SHORT_AND_MID) {
+            add(FlowTableRow(item.symbol, item.insCode, OrderFlowRowType.SMART_MONEY_MID, smartMoneyMidResult = smartMid))
+        }
+    }
+}
+
+fun midSignalTone(score: Double?): SignalTone = when {
+    score == null || !score.isFinite() -> SignalTone.NEUTRAL
+    score >= 3.0 -> SignalTone.POSITIVE
+    score <= -3.0 -> SignalTone.NEGATIVE
+    else -> SignalTone.NEUTRAL
+}
+
+fun shortSignalTone(type: OrderFlowRowType, score: Double?): SignalTone {
+    val threshold = when (type) {
+        OrderFlowRowType.FLOW_SHORT -> 2.2
+        OrderFlowRowType.SMART_MONEY_SHORT -> 2.0
+        else -> return SignalTone.NEUTRAL
+    }
+    return when {
+        score == null || !score.isFinite() -> SignalTone.NEUTRAL
+        score >= threshold -> SignalTone.POSITIVE
+        score <= -threshold -> SignalTone.NEGATIVE
+        else -> SignalTone.NEUTRAL
+    }
 }

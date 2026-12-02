@@ -244,31 +244,43 @@
 - تست‌ها و Build اجرا نشدند؛ طبق تصمیم مالک، اجرای تست‌ها به پایان تمام مراحل موکول است.
 
 
-## مرحله ۵-B1 — قرارداد Recorder و اتصال مفهومی چهار موتور (2026-12-02)
+## مرحله ۵-B1 — بازبینی اصلاحی قرارداد Recorder و سیاست تحویل (2026-12-02)
 
-### پیشنهاد اصلاح‌شده — همچنان در انتظار تأیید نهایی مالک
-- Resultهای واقعی چهار موتور بررسی شدند:
-  - Flow Short و Smart Money Short: symbol, insCode, timestampMs, price, metrics.score, metrics.bias.
-  - Flow Mid و Smart Money Mid: همین فیلدها با metrics.score و metrics.bias.
-- قرارداد envelope فقط شامل metadataهای observationId و engineType و فیلدهای واقعی Result یعنی timestampMs, score, bias, price, symbol, insCode است. فیلدهای فرضی engineBias, signalDirection و validPrice حذف شدند؛ bias خام مبنای تشخیص جهت است و score دوباره محاسبه نمی‌شود.
-- observationId بلافاصله هنگام ساخت envelope از UUID تصادفی ساخته می‌شود، در تمام retryهای همان write ثابت می‌ماند و با قید یکتایی receipt محافظت می‌شود. پس از restart، صف حافظه‌ای و شناسه‌های commit‌نشده بازیابی نمی‌شوند؛ محاسبه مجدد یک observation جدید با شناسه جدید است و gap تاریخی ممکن است.
-- ترتیب Scheduler اصلاح شد: محاسبه Mid متناظر باید پیش از هر تعامل با Recorder تمام شود. سپس offer کوتاه و میانی جدا و غیرمسدودکننده انجام می‌شوند.
-- استقلال واقعی فقط با چهار Channel مجزا تعریف نمی‌شود: producer از trySend استفاده می‌کند و هیچ send تعلیقی، انتظار ظرفیت یا await نوشتن در مسیر موتور ندارد. نتیجه ناموفق offer کوتاه حق جلوگیری از offer میانی را ندارد؛ همین قاعده برای جفت Smart Money برقرار است.
-- سیاست اشباع صف: drop-latest صریح برای همان EngineType؛ بدون انتظار و بدون retry صف. رخداد RECORDER_QUEUE_FULL_DROPPED با engineType، insCode، observationId و عمق صف در DiagnosticLog ثبت می‌شود. ظرفیت اولیه پیشنهادی هر صف 256 است.
-- خطای write پس از پذیرش صف: یک تلاش اولیه و حداکثر دو retry با backoff پیشنهادی 1 و 5 ثانیه؛ همان observationId ثابت می‌ماند. پس از exhaustion رخداد RECORDER_WRITE_FAILED ثبت می‌شود.
-- هر worker تراکنش مستقل دارد. قفل writer مشترک SQLite می‌تواند commitها را serialize و تأخیر موقت ایجاد کند؛ تضمین، استقلال producer/channel و عدم سرایت خطا یا rollback است، نه commit موازی یا latency صفر.
-- هیچ تغییری در الگوریتم، API، UI، Build، dependency یا نسخه ابزار انجام نشد.
+### وضعیت
+- مرحله ۵-B1 هنوز تأیید نهایی مالک را ندارد و هیچ پیاده‌سازی اجرایی مجاز نیست.
+- سیاست drop-latest از حالت پیشنهاد عادی خارج شد؛ سه گزینه Backpressure مستقل، Durable overflow و Drop-latest اضطراری مقایسه شدند.
+- پیشنهاد فعلی: Durable overflow مستقل برای هر EngineType؛ صف RAM فقط بافر محدود است. Drop-latest فقط آخرین راهکار اضطراری پس از پرشدن/خرابی ظرفیت پایدار و با تأیید مالک است.
+- محدودیت بنیادی منابع ثبت شد: با حافظه و دیسک محدود، تضمین هم‌زمان عدم حذف، عدم backpressure و تولید نامحدود ممکن نیست. در quota کامل یک مسیر، backpressure همان مسیر اجتناب‌ناپذیر است.
+- چون Mid از Result کوتاه متناظر تغذیه می‌شود، توقف تولید Short در اثر پرشدن کامل ظرفیت پایدار می‌تواند ورودی Mid در چرخه‌های بعدی را نیز متوقف کند. ادعای استقلال مطلق در این مرز صحیح نیست.
 
-### فایل‌های مستندات تغییرکرده
-- فقط DECISIONS.md و STATUS.md.
+### قرارداد داده و هویت observation
+- Resultهای واقعی چهار موتور: symbol، insCode، timestampMs، price، metrics.score و metrics.bias.
+- envelope immutable فقط شامل observationId، engineType، timestampMs، score، bias، price، symbol و insCode است؛ فیلدهای فرضی engineBias، signalDirection و validPrice وجود ندارند.
+- score و bias عیناً از Result کپی می‌شوند؛ Recorder نباید score یا threshold را دوباره محاسبه کند.
+- observationId هنگام ساخت envelope و با UUID تصادفی ساخته می‌شود؛ در retry و replay ثابت می‌ماند. receipt یکتا از aggregate تکراری جلوگیری می‌کند.
+- صف RAM به‌تنهایی durable نیست. فقط داده‌ای که در outbox پایدار commit شده باشد، پس از restart قابل بازیابی و replay است.
 
-### موارد باقی‌مانده
-1. تأیید نهایی مالک برای قرارداد و سیاست drop-latest در اشباع صف؛ این سیاست از دست‌رفتن صریح داده همان موتور را می‌پذیرد تا موتورهای دیگر و محاسبه Mid متوقف نشوند.
-2. تأیید مالک برای محدودیت عدم دوام صف در restart یا تصمیم جداگانه درباره durable outbox.
-3. در مرحله پیاده‌سازی، adapter باید دقیقاً فیلدهای Resultهای واقعی را map کند و از محاسبه مجدد score/bias خودداری کند.
-4. پیاده‌سازی باید trySend مستقل و ترتیب «محاسبه Short، محاسبه Mid، سپس offer هر دو» را رعایت کند.
-5. تست و Build فقط در پایان تمام مراحل اجرا می‌شوند؛ در این مرحله اجرا نشدند.
+### ترتیب محاسبه و استقلال تحویل
+- ترتیب هر چرخه نماد: محاسبه Short، محاسبه Mid متناظر، ساخت هر دو envelope، سپس آغاز مستقل تحویل هر دو.
+- هیچ wait، send تعلیقی، write یا تعامل Recorder بین محاسبه Short و Mid مجاز نیست.
+- تحویل Short نباید به‌صورت ترتیبی پیش از آغاز تحویل Mid منتظر ظرفیت یا پایان write بماند. چهار مسیر تحویل EngineType مستقل‌اند.
+- استقلال صف‌های حافظه‌ای به‌تنهایی کافی نیست؛ اگر Scheduler روی صف Short منتظر بماند، چرخه‌های بعدی Short اجرا نمی‌شوند و Mid نیز ورودی جدیدی دریافت نمی‌کند. مسیر محاسبات باید از انتظار Recorder جدا بماند.
+- SQLite در یک فایل مشترک همچنان یک writer lock دارد و می‌تواند commitها را serialize کند؛ جداسازی workerها تضمین latency صفر نمی‌دهد.
 
-### اعتبارسنجی
-- این تغییر فقط مستندات طراحی را اصلاح کرد.
-- تست و Build اجرا نشدند.
+### مقایسه گزینه‌ها
+1. **Backpressure مستقل در RAM:** تا وقتی process زنده است داده صف‌شده را حذف نمی‌کند و مصرف RAM محدود است؛ اما صف bounded با اشباع، همان EngineType را متوقف/منتظر می‌کند. اگر این انتظار در Scheduler مشترک باشد، Mid چرخه‌های بعدی نیز به‌طور غیرمستقیم متأثر می‌شود. در restart داده‌های RAM از بین می‌روند. به‌تنهایی برای آرشیو قابل اتکا کافی نیست.
+2. **Durable overflow:** پس از commit در spool، داده در restart باقی می‌ماند و قابل replay است. مصرف RAM محدود و مصرف دیسک تابع backlog است؛ پیچیدگی متوسط تا زیاد شامل quota، replay، cleanup، idempotency و recovery. با writerهای مستقل، عقب‌ماندگی عادی یک مسیر به مسیرهای دیگر سرایت منطقی نمی‌کند؛ اگر از یک فایل SQLite استفاده شود، قفل writer می‌تواند تأخیر موقت مشترک ایجاد کند.
+3. **Drop-latest اضطراری:** ساده و بدون انتظار است، اما داده همان EngineType را حذف می‌کند و آرشیو را ناقص می‌سازد. فقط پس از شکست ظرفیت پایدار قابل بررسی است و باید loss ledger پایدار شامل EngineType، insCode، شمار حذف، اولین/آخرین timestamp و علت داشته باشد. DiagnosticLog عادی به‌تنهایی تضمین ثبت فقدان نیست.
+
+### طراحی پیشنهادی برای گام بعد
+- durable outbox/spool مستقل برای هر EngineType منبع حقیقت باشد؛ RAM queue صرفاً بافر محدود و سریع.
+- workerهای چهار مسیر مستقل باشند؛ replay پس از restart با همان observationId و receipt یکتا انجام شود.
+- ظرفیت با نرخ واقعی ورودی هر EngineType، اندازه متوسط envelope و مدت اختلال قابل تحمل محاسبه شود؛ ظرفیت ثابت 256 بدون اندازه‌گیری پذیرفته نیست.
+- برای هر مسیر quota، هشدار high-water، backlog count، قدیمی‌ترین timestamp معوق و زمان آخرین commit پایدار ثبت شود.
+- در quota کامل یا خرابی storage یک مسیر، backpressure فقط برای همان مسیر فعال شود. drop-latest فقط سیاست اضطراری و نیازمند تأیید صریح مالک است.
+- پیش از پیاده‌سازی باید نوع spool (Room/SQLite مشترک یا فایل/DB مستقل برای هر موتور)، سقف دیسک، سیاست quota، replay و recovery نهایی شود.
+
+### وضعیت فایل‌ها و اعتبارسنجی
+- این بازبینی فقط طراحی و مستندات را تغییر می‌دهد؛ هیچ کد اجرایی، API، UI، تنظیم Build، dependency یا نسخه ابزار تغییر نمی‌کند.
+- تست و Build اجرا نمی‌شوند؛ طبق تصمیم مالک به پایان تمام مراحل موکول‌اند.
+- دقت تاریخچه: متن مرحله ۵-B1 در STATUS.md در HEAD شاخه lewis وجود دارد، اما نباید بدون بررسی فهرست فایل‌های همان commit، تغییر آن را به commit d2b3833 نسبت داد. محتوای فایل در HEAD و تاریخچه commit دو گزاره متفاوت‌اند.

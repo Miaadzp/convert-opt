@@ -267,3 +267,16 @@ EngineObservation:
 - این ADR همچنان پیشنهاد طراحی در انتظار تأیید نهایی مالک است.
 - این اصلاح فقط مستندات را تغییر می‌دهد؛ هیچ کد اجرایی، API، UI، تنظیم Build، dependency یا نسخه ابزاری تغییر نمی‌کند.
 - تست و Build اجرا نمی‌شوند؛ طبق تصمیم مالک به پایان تمام مراحل موکول‌اند.
+
+## ADR-004 — دیتابیس مشترک و چهار صف پایدار Outbox
+- وضعیت: **معماری A با تأیید صریح مالک پروژه در 2026-12-02 تصویب شد.**
+- یک فایل Room مشترک در ماژول `core` هم آرشیو و هم چهار صف مستقل Outbox را نگهداری می‌کند.
+- چهار صف منطقی با `EngineType` از یک جدول پایدار `archive_outbox` جدا می‌شوند. هر صف API مستقل برای enqueue، خواندن pending و شمارش backlog دارد؛ صف یک موتور از نظر query به صف موتور دیگر دسترسی ندارد.
+- اشتراک فایل SQLite به معنی اشتراک قفل writer است؛ استقلال صف و خطا به معنی تضمین commit موازی یا latency صفر نیست.
+- جداول آرشیو: `archive_days`، `archive_symbols`، `archive_engine_minutes` و `archive_observation_receipts`. جدول `archive_outbox` چهار صف پایدار را میزبانی می‌کند.
+- `observationId` از UUID تصادفی 128-bit هنگام ساخت envelope ساخته می‌شود و در enqueue/retry/replay ثابت می‌ماند. روی آن در Outbox و Receipt قید یکتا وجود دارد؛ برخورد شناسه با payload متفاوت collision است و نباید aggregate را تغییر دهد.
+- هر observation ابتدا در Outbox پایدار می‌شود. پردازش آن، درج Receipt، به‌روزرسانی aggregate دقیقه‌ای و تأیید Outbox (حذف رکورد pending) را در یک تراکنش Room انجام می‌دهد. اگر تراکنش شکست بخورد، receipt/aggregate/ack همگی rollback می‌شوند و Outbox pending باقی می‌ماند.
+- Receipt برای مقایسه payload، فیلدهای اصلی envelope را نگه می‌دارد. تکرار شناسه با payload یکسان، aggregate را دوباره افزایش نمی‌دهد؛ تکرار با payload متفاوت رد می‌شود.
+- retention فقط روزهایی را می‌شمارد که حداقل یک ردیف واقعی در `archive_engine_minutes` دارند. امروز اگر داده ثبت‌شده داشته باشد جزو سقف 20 روز است. روز خالی، تعطیلی بدون داده، یا روزی که فقط metadata/Outbox pending دارد شمرده نمی‌شود. حذف روز، symbolها، minute aggregateها و receiptهای وابسته را با cascade پاک می‌کند.
+- سیاست retry، quota، high-water، backpressure در پرشدن فضای پایدار، و سیاست اضطراری drop-latest همچنان مطابق مرحله 5-B1 باز هستند؛ این تصمیم آن‌ها را قطعی نمی‌کند.
+- این تصمیم به‌تنهایی Recorder، worker، Scheduler یا اتصال به موتورهای محاسباتی را تصویب یا پیاده‌سازی نمی‌کند.

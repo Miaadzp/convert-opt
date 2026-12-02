@@ -285,3 +285,36 @@
 - این بازبینی فقط طراحی و مستندات را تغییر می‌دهد؛ هیچ کد اجرایی، API، UI، تنظیم Build، dependency یا نسخه ابزار تغییر نمی‌کند.
 - تست و Build اجرا نمی‌شوند؛ طبق تصمیم مالک به پایان تمام مراحل موکول‌اند.
 - دقت تاریخچه: متن مرحله ۵-B1 در STATUS.md در HEAD شاخه lewis وجود دارد، اما نباید بدون بررسی فهرست فایل‌های همان commit، تغییر آن را به commit d2b3833 نسبت داد. محتوای فایل در HEAD و تاریخچه commit دو گزاره متفاوت‌اند.
+
+
+## مرحله ۵-A — پیاده‌سازی لایه دیتابیس و Outbox (2026-12-02)
+
+### تصمیم معماری مالک
+- معماری A تصویب شد: یک دیتابیس Room مشترک برای آرشیو و چهار صف پایدار Outbox مستقل بر اساس EngineType.
+- چهار صف در یک جدول فیزیکی `archive_outbox` و با partition/query مستقل برای FLOW_SHORT، FLOW_MID، SMART_MONEY_SHORT و SMART_MONEY_MID پیاده‌سازی شده‌اند. قفل writer در فایل SQLite مشترک است.
+
+### پیاده‌سازی انجام‌شده
+- Entityهای `archive_days`، `archive_symbols`، `archive_engine_minutes`، `archive_observation_receipts` و `archive_outbox` ایجاد شدند.
+- `ArchiveDatabase` با نسخه schema اولیه 1 و نام فایل مشترک `option-archive.db` ایجاد شد.
+- `ArchiveDao` عملیات خواندن/نوشتن جداول و جداسازی queryهای چهار صف را فراهم می‌کند.
+- `EngineObservation` با شناسه UUID ساخته می‌شود؛ شناسه جزئی از envelope است و در لایه ذخیره‌سازی دوباره تولید نمی‌شود.
+- `ArchiveStorage` enqueue پایدار، خواندن صف‌ها، ثبت idempotent receipt، به‌روزرسانی aggregate دقیقه‌ای و تأیید Outbox را پیاده‌سازی می‌کند.
+- درج Receipt، تغییر Aggregate و حذف رکورد Outbox در یک تراکنش Room هستند؛ شکست تراکنش باعث باقی‌ماندن Outbox pending می‌شود.
+- سیاست نگهداری در لایه ذخیره‌سازی اعمال می‌شود: فقط روزهای دارای ردیف واقعی minute aggregate شمرده می‌شوند و Today در صورت داشتن داده جزو سقف 20 روز است. روز خالی/تعطیل بدون داده یا صرفاً دارای Outbox pending شمارش نمی‌شود.
+- هر چهار صف از طریق `ArchiveOutboxQueues` به‌صورت handle مستقل در دسترس‌اند.
+
+### فایل‌های تغییرکرده
+- `DECISIONS.md`
+- `STATUS.md`
+- `core/src/main/java/ir/miaad/optionheatmap/core/archive/ArchiveObservation.kt`
+- `core/src/main/java/ir/miaad/optionheatmap/core/archive/ArchiveEntities.kt`
+- `core/src/main/java/ir/miaad/optionheatmap/core/archive/ArchiveDao.kt`
+- `core/src/main/java/ir/miaad/optionheatmap/core/archive/ArchiveDatabase.kt`
+- `core/src/main/java/ir/miaad/optionheatmap/core/archive/ArchiveStorage.kt`
+- `core/src/main/java/ir/miaad/optionheatmap/core/archive/ArchiveOutboxQueues.kt`
+
+### محدودیت‌ها و اعتبارسنجی
+- Recorder و Scheduler به این لایه متصل نشده‌اند؛ هیچ موتور محاسباتی، UI یا تنظیم ساخت خارج از محدوده تغییر نکرده است.
+- Worker، retry policy، quota، backpressure و drop-latest پیاده‌سازی نشده‌اند؛ تصمیم‌های 5-B1 درباره آن‌ها باز باقی می‌مانند.
+- Build و Test اجرا نشده‌اند؛ schema JSON تولیدشده توسط Room compiler نیز تا اجرای Build در پایان مراحل هنوز تولید/تأیید نشده است.
+- بنابراین کد و ساختار در مخزن ثبت شده‌اند، اما کامپایل و رفتار runtime هنوز تأیید نشده‌اند.

@@ -1,0 +1,110 @@
+package ir.miaad.optionheatmap.core.archive
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Upsert
+
+@Dao
+interface ArchiveDao {
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertDay(entity: ArchiveDayEntity): Long
+
+    @Query("SELECT * FROM archive_days WHERE day_key = :dayKey LIMIT 1")
+    suspend fun getDay(dayKey: String): ArchiveDayEntity?
+
+    @Query(
+        """
+        UPDATE archive_days
+        SET first_data_at_ms = MIN(first_data_at_ms, :timestampMs),
+            last_data_at_ms = MAX(last_data_at_ms, :timestampMs)
+        WHERE day_key = :dayKey
+        """
+    )
+    suspend fun updateDayDataRange(dayKey: String, timestampMs: Long)
+
+    @Query(
+        """
+        UPDATE archive_days
+        SET day_state = 'ARCHIVED'
+        WHERE day_state = 'OPEN' AND day_key != :currentDayKey
+        """
+    )
+    suspend fun archiveOlderOpenDays(currentDayKey: String): Int
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertSymbol(entity: ArchiveSymbolEntity): Long
+
+    @Query(
+        """
+        SELECT * FROM archive_symbols
+        WHERE day_key = :dayKey AND ins_code = :insCode
+        LIMIT 1
+        """
+    )
+    suspend fun getSymbol(dayKey: String, insCode: String): ArchiveSymbolEntity?
+
+    @Query(
+        """
+        SELECT * FROM archive_engine_minutes
+        WHERE day_key = :dayKey
+          AND ins_code = :insCode
+          AND engine_type = :engineType
+          AND minute_index = :minuteIndex
+        LIMIT 1
+        """
+    )
+    suspend fun getEngineMinute(
+        dayKey: String,
+        insCode: String,
+        engineType: String,
+        minuteIndex: Int
+    ): ArchiveEngineMinuteEntity?
+
+    @Upsert
+    suspend fun upsertEngineMinute(entity: ArchiveEngineMinuteEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertReceipt(entity: ArchiveObservationReceiptEntity): Long
+
+    @Query("SELECT * FROM archive_observation_receipts WHERE observation_id = :observationId LIMIT 1")
+    suspend fun getReceipt(observationId: String): ArchiveObservationReceiptEntity?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertOutbox(entity: ArchiveOutboxEntity): Long
+
+    @Query("SELECT * FROM archive_outbox WHERE observation_id = :observationId LIMIT 1")
+    suspend fun getOutbox(observationId: String): ArchiveOutboxEntity?
+
+    @Query(
+        """
+        SELECT * FROM archive_outbox
+        WHERE engine_type = :engineType
+        ORDER BY queue_id ASC
+        LIMIT :limit
+        """
+    )
+    suspend fun getPendingOutbox(engineType: String, limit: Int): List<ArchiveOutboxEntity>
+
+    @Query("SELECT COUNT(*) FROM archive_outbox WHERE engine_type = :engineType")
+    suspend fun countPendingOutbox(engineType: String): Long
+
+    @Query("DELETE FROM archive_outbox WHERE observation_id = :observationId")
+    suspend fun acknowledgeOutbox(observationId: String): Int
+
+    @Query(
+        """
+        SELECT d.* FROM archive_days AS d
+        WHERE EXISTS (
+            SELECT 1 FROM archive_engine_minutes AS m
+            WHERE m.day_key = d.day_key
+        )
+        ORDER BY d.gregorian_epoch_day DESC
+        """
+    )
+    suspend fun getDaysWithData(): List<ArchiveDayEntity>
+
+    @Query("DELETE FROM archive_days WHERE day_key IN (:dayKeys)")
+    suspend fun deleteDays(dayKeys: List<String>): Int
+}

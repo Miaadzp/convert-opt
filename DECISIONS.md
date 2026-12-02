@@ -257,9 +257,10 @@ EngineObservation:
 - MarketCycleStore، موتورهای محاسباتی، API، UI و بلوک‌های نمایشی در این مرحله تغییر نمی‌کنند.
 
 ### ریسک‌ها و محدودیت‌ها
-- Drop-latest هنگام اشباع از توقف زنجیره جلوگیری می‌کند اما ممکن است observation همان EngineType را از دست بدهد؛ DiagnosticLog باید شمارش و جزئیات این شکاف را حفظ کند.
-- صف حافظه‌ای در process restart دوام ندارد؛ تضمین تحویل پس از restart نیازمند durable outbox و تصمیم جداگانه است.
-- SQLite writer lock می‌تواند تأخیر زمانی بین commitها ایجاد کند؛ استقلال خطا و صف تضمین می‌شود، نه parallel commit یا latency صفر.
+- Drop-latest سیاست عادی نیست؛ فقط در وضعیت اضطراری پس از پرشدن quota یا خرابی مسیر پایدار، با آستانه و تأیید مالک قابل بررسی است. هر حذف نیازمند loss ledger پایدار با EngineType، insCode، شمار و بازه زمانی ازدست‌رفته است.
+- صف RAM در process restart دوام ندارد؛ فقط observationی که پیش از تأیید پذیرش در outbox پایدار commit شده باشد، قابل بازیابی و replay است. داده commit‌نشده تضمین دوام ندارد.
+- SQLite writer lock در یک فایل مشترک می‌تواند commitهای چهار مسیر را serialize و تأخیر موقت ایجاد کند؛ استقلال worker و خطا تضمین می‌شود، نه parallel commit یا latency صفر.
+- با ظرفیت محدود RAM و دیسک، عدم حذف و عدم backpressure هم‌زمان در برابر تولید نامحدود ممکن نیست. در quota کامل، backpressure همان EngineType اجتناب‌ناپذیر است؛ وابستگی Mid به Result کوتاه نیز می‌تواند Mid آینده را از ورودی تازه محروم کند.
 - آرشیو برای بازسازی بلوک و جزئیات قیمت است، نه replay کامل موتور از payload خام بازار.
 
 ### وضعیت و اعتبارسنجی

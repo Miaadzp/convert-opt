@@ -9,6 +9,7 @@ import ir.miaad.optionheatmap.core.monitor.SmartMoneyEngineMetrics
 import ir.miaad.optionheatmap.core.monitor.SmartMoneyEngineResult
 import ir.miaad.optionheatmap.core.monitor.SmartMoneyMidMetrics
 import ir.miaad.optionheatmap.core.monitor.SmartMoneyMidResult
+import ir.miaad.optionheatmap.core.monitor.ShortEngineRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
@@ -105,6 +106,25 @@ class FlowTablePresentationTest {
         assertSame(flowMidB, after[1]["B"])
         assertSame(smartShortB, after[2]["B"])
         assertSame(smartMidB, after[3]["B"])
+    }
+
+    @Test fun viewModeToggleChangesOnlyThePresentationMode() {
+        assertEquals(OrderFlowViewMode.SHORT_AND_MID, OrderFlowViewMode.SHORT.toggled())
+        assertEquals(OrderFlowViewMode.SHORT, OrderFlowViewMode.SHORT_AND_MID.toggled())
+    }
+
+    @Test fun projectionDoesNotModifyRegisteredEngineStateFlows() {
+        val flowShortState = ShortEngineRegistry.flow.results
+        val flowMidState = ShortEngineRegistry.flowMid.results
+        val smartShortState = ShortEngineRegistry.smartMoney.results
+        val smartMidState = ShortEngineRegistry.smartMoneyMid.results
+        val before = listOf(flowShortState.value, flowMidState.value, smartShortState.value, smartMidState.value)
+        projectFlowTableRows(watchlist, OrderFlowViewMode.SHORT, before[0], before[1], before[2], before[3])
+        projectFlowTableRows(watchlist, OrderFlowViewMode.SHORT_AND_MID, before[0], before[1], before[2], before[3])
+        assertSame(before[0], flowShortState.value)
+        assertSame(before[1], flowMidState.value)
+        assertSame(before[2], smartShortState.value)
+        assertSame(before[3], smartMidState.value)
     }
 
     private fun project(mode: OrderFlowViewMode) = projectFlowTableRows(watchlist, mode, flowShorts, flowMids, smartShorts, smartMids)

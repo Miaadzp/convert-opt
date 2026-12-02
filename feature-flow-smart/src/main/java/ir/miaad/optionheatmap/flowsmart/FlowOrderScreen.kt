@@ -77,12 +77,12 @@ fun FlowOrderScreen(
         }
         if (helpExpanded) FlowOrderHelp()
         if (rows.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                 Text("نماد فعالی در واچ‌لیست وجود ندارد", color = FlowColors.TextDim, fontSize = 13.sp)
             }
         } else {
             Column(
-                Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).verticalScroll(rememberScrollState())
+                Modifier.weight(1f).horizontalScroll(rememberScrollState()).verticalScroll(rememberScrollState())
                     .requiredWidth((if (viewMode.showsMidColumns) TABLE_WIDTH_COMBINED_DP else TABLE_WIDTH_SHORT_DP).dp)
             ) {
                 FlowTableHeader(viewMode.showsMidColumns)
@@ -207,7 +207,16 @@ private fun FlowTableLine(row: FlowTableRow, showMid: Boolean, striped: Boolean)
     }
     val smartMetrics = when (row.type) {
         OrderFlowRowType.SMART_MONEY_SHORT -> row.smartMoneyShortResult?.metrics?.let {
-            "قدرت ${formatDecimal(it.power, 2)} • حقیقی ${formatCompact(it.indNet)} • حقوقی ${formatCompact(it.legNet)} • صف ${it.queueReal}\nجذب ${if (it.support || it.resist) "بله" else "خیر"} • تغییر قیمت ${formatDecimal(it.priceChg, 2)}٪ • تغییر حجم ${formatCompact(it.volDelta)} • VOI ${formatDecimal(it.voi, 2)}"
+            val signs = buildList {
+                if (it.absScore >= 1.5) add("جذب")
+                if (it.support) add("حمایت")
+                if (it.resist) add("مقاومت")
+                if (it.power >= 1.7) add("خریدار قوی")
+                if (it.power > 0.0 && it.power <= 0.6) add("فروشنده قوی")
+                if (it.legNet > 0.0 && it.indNet > 0.0) add("هم‌جهت")
+                if (it.legNet < 0.0 && it.indNet < 0.0) add("هم‌جهت−")
+            }.joinToString(" · ").ifBlank { "—" }
+            "صف ${it.queueReal} • جذب ${formatDecimal(it.absScore, 1)} • قدرت ${formatDecimal(it.power, 2)}× • حقیقی ${formatCompact(it.indNet)} • حقوقی ${formatCompact(it.legNet)}\\nنشانه ${signs} • تغییر قیمت ${formatDecimal(it.priceChg, 2)}٪ • تغییر حجم ${formatCompact(it.volDelta)}"
         }
         OrderFlowRowType.SMART_MONEY_MID -> row.smartMoneyMidResult?.metrics?.let {
             "حقیقی ۶۰د ${formatCompact(it.ind60)} • حقوقی ۶۰د ${formatCompact(it.leg60)}\nقدرت ۳۰د ${formatDecimal(it.power30, 2)} • VOI ۳۰د ${formatDecimal(it.voi30, 2)} • نمونه ${it.samples}"

@@ -329,6 +329,12 @@ class DataSyncService : Service() {
                         request.reason,
                         latestRevision
                     )
+                    if (!committed &&
+                        SettingsRepository.readServiceStopReason() == "ANDROID_DATA_SYNC_TIMEOUT"
+                    ) {
+                        // A prior Android timeout already committed the stopped state.
+                        committed = true
+                    }
                     if (!committed) {
                         // A command changed while committing. Re-enter the loop and
                         // re-read the authoritative intent rather than stopping stale.
@@ -347,10 +353,14 @@ class DataSyncService : Service() {
                             mustResume = true
                         }
                         else -> {
-                            cleanupOwnerActive = false
-                            cleanupJob = null
                             cleanupFinalizing = true
                             mayFinalize = true
+                            // Keep this decision and stopSelf in one critical section.
+                            // A Stop arriving before this boundary is drained above;
+                            // a Start arriving after it is queued for onDestroy restart.
+                            cleanupOwnerActive = false
+                            cleanupJob = null
+                            finalizeUserStop()
                         }
                     }
                 }
@@ -361,10 +371,7 @@ class DataSyncService : Service() {
                         resumeAfterSupersededStop()
                         continue
                     }
-                    mayFinalize -> {
-                        finalizeUserStop()
-                        return
-                    }
+                    mayFinalize -> return
                 }
             }
         } finally {
@@ -402,6 +409,11 @@ class DataSyncService : Service() {
 
             val revision = SettingsRepository.readMonitoringCommandRevision()
             if (SettingsRepository.finishMonitoringUserStop(request.reason, revision)) {
+                return true
+            }
+            if (SettingsRepository.readServiceStopReason() == "ANDROID_DATA_SYNC_TIMEOUT") {
+                // Timeout already committed the stopped state; do not spin forever
+                // trying to replace its authoritative stop reason.
                 return true
             }
             // Revision changed during the conditional edit. Loop and inspect the new

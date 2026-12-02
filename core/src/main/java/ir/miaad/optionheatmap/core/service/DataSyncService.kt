@@ -238,6 +238,10 @@ class DataSyncService : Service() {
         // the command generation before reading the durable revision so a concurrent
         // newer Start either invalidates this handoff or runs after it and re-queues.
         val generation = synchronized(lifecycleLock) { lifecycleCommandGeneration }
+        // The Flow emission can be stale by the time its collector runs. Recheck
+        // current intent before treating it as the latest Stop command.
+        val latestSettings = SettingsRepository.settings.first()
+        if (latestSettings.monitoringRequested) return
         val revision = try {
             SettingsRepository.readMonitoringCommandRevision()
         } catch (error: Exception) {

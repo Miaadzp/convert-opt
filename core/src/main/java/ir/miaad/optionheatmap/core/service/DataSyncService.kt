@@ -156,24 +156,10 @@ class DataSyncService : Service() {
                 serviceScope.launch {
                     val acceptedRevision = SettingsRepository.requestMonitoringStop(expectedRevision)
                     if (acceptedRevision != null) {
-                        val latestRevision = try {
-                            SettingsRepository.readMonitoringCommandRevision()
-                        } catch (error: Exception) {
-                            DiagnosticLog.e("OH-DataSync", "Could not revalidate notification Stop revision", error)
-                            // Preserve fail-safe teardown; the cleanup owner will not
-                            // assume that a revision was successfully read.
-                            null
-                        }
-                        when (latestRevision) {
-                            acceptedRevision -> scheduleStopMonitoring(
-                                "USER_STOP", startId, acceptedRevision, generationAtStopArrival
-                            )
-                            null -> scheduleStopMonitoring(
-                                "USER_STOP", startId, null, generationAtStopArrival
-                            )
-                            // A later durable command superseded this notification Stop.
-                            else -> Unit
-                        }
+                        // The DataStore transaction accepted this Stop against the
+                        // notification revision. Any newer Start after command arrival
+                        // increments lifecycleCommandGeneration and wins the lock race.
+                        scheduleStopMonitoring("USER_STOP", startId, acceptedRevision, generationAtStopArrival)
                     }
                 }
             }

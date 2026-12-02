@@ -11,6 +11,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -54,6 +55,7 @@ object ConnectionRecoveryController {
     private var scope: CoroutineScope? = null
     private var connectivityManager: ConnectivityManager? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var connectivityFallbackJob: Job? = null
     private var retryJob: Job? = null
     private var probeJob: Job? = null
     private var listener: ((ConnectionRecoveryStatus) -> Unit)? = null
@@ -120,6 +122,8 @@ object ConnectionRecoveryController {
             retryJob = null
             probeJob?.cancel()
             probeJob = null
+            connectivityFallbackJob?.cancel()
+            connectivityFallbackJob = null
             internetValidated = false
             publish(ConnectionRecoveryStatus(ConnectionRecoveryPhase.STOPPED))
             networkCallback.also { networkCallback = null }
@@ -138,6 +142,8 @@ object ConnectionRecoveryController {
         retryJob = null
         probeJob?.cancel()
         probeJob = null
+        connectivityFallbackJob?.cancel()
+        connectivityFallbackJob = null
         internetValidated = false
         listener = null
         val callback = networkCallback
@@ -183,7 +189,14 @@ object ConnectionRecoveryController {
             manager.registerDefaultNetworkCallback(callback)
             networkCallback = callback
         } catch (error: Exception) {
-            DiagnosticLog.e(TAG, "Could not register default network callback", error)
+            DiagnosticLog.e(TAG, "Could not register default network callback; using connectivity polling fallback", error)
+            connectivityFallbackJob?.cancel()
+            connectivityFallbackJob = scope?.launch {
+                while (running && networkCallback == null) {
+                    refreshConnectivity()
+                    delay(10_000L)
+                }
+            }
         }
     }
 
@@ -287,7 +300,7 @@ object ConnectionRecoveryController {
         }
     }
 
-    private fun scheduleNextRetryLocked() {
+    private suspend fun scheduleNextRetryLocked() {
         if (!running || !internetValidated) {
             publish(ConnectionRecoveryStatus(ConnectionRecoveryPhase.DEVICE_OFFLINE, retryAttempt, nextAttemptAtMs))
             return
@@ -296,7 +309,8 @@ object ConnectionRecoveryController {
         val waitMs = ConnectionRetryPolicy.delayForAttempt(retryAttempt)
         nextAttemptAtMs = System.currentTimeMillis() + waitMs
         publish(ConnectionRecoveryStatus(ConnectionRecoveryPhase.RETRYING, retryAttempt, nextAttemptAtMs))
-        retryJob?.cancel()
+        val currentJob = currentCoroutineContext()[Job]
+        if (retryJob !== currentJob) retryJob?.cancel()
         retryJob = scope?.launch {
             persistState()
             delay(waitMs)

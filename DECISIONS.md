@@ -101,141 +101,125 @@
 
 ## ADR-003 — زیرساخت پایدار بلوک‌های زمانی و آرشیو
 - وضعیت: **پیشنهاد طراحی مرحله ۵-B1 ثبت شده؛ تأیید نهایی مالک و پیاده‌سازی اجرایی باقی است.**
-- دامنه این ADR: ذخیره‌سازی پایدار و مستقل از UI، قرارداد immutable خروجی چهار موتور، اتصال مفهومی به Recorder، تجمیع دقیقه‌ای و خطاپذیری مستقل. ساخت UI و بلوک‌ها خارج از این مرحله است.
+- دامنه: ذخیره‌سازی پایدار مستقل از UI، قرارداد immutable چهار موتور، تحویل به Recorder، تجمیع دقیقه‌ای و خطاپذیری مستقل. UI و بلوک‌های زمانی در این مرحله پیاده‌سازی نمی‌شوند.
 
 ### فناوری و سیاست تغییر ابزارها
-- پایگاه داده: **Room 2.8.5 روی SQLite در ماژول `core`**؛ انتخاب معماری مورد تأیید مالک.
-- پردازش annotation: **KSP2 2.3.12 گزینه اول پیشنهادی** است؛ استفاده از آن منوط به اعتبارسنجی build در مرحله پیاده‌سازی است.
-- وضعیت فعلی ابزارها: Kotlin 2.3.21، AGP 9.5.0، Gradle 9.6.0 و JDK 17. هیچ‌یک صرفاً برای افزودن Room/Recorder ارتقا یا downgrade نمی‌شود.
-- تفکیک سازگاری:
-  - **سازگاری KSP به‌تنهایی:** مستندات رسمی KSP برای نسخه 2.3.12 محدوده KGP 2.3.20 تا 2.4.x، AGP 8.13.0 به بالا، Gradle 8.13 به بالا و JDK 17 به بالا را اعلام می‌کنند. نسخه KGP فعلی 2.3.21 در محدوده اعلام‌شده است و نسخه‌های AGP/Gradle فعلی نیز حداقل‌های اعلام‌شده را دارند. این فقط انطباق با ماتریس اعلام‌شده KSP است.
-  - **سازگاری کل زنجیره:** از محدوده‌های بالا نمی‌توان سازگاری قطعی ترکیب Kotlin 2.3.21 + AGP 9.5.0 + Gradle 9.6.0 + KSP2 2.3.12 را نتیجه گرفت. این ترکیب در حال حاضر آزموده‌شده یا تضمین‌شده اعلام نمی‌شود.
-  - راهنمای رسمی Android، Room Compiler را از نسخه‌های قدیمی‌تر نیز سازگار با KSP معرفی می‌کند و KSP را نسبت به KAPT مسیر ترجیحی می‌داند؛ این توصیه جای اعتبارسنجی ترکیب واقعی پروژه را نمی‌گیرد.
-- ترتیب بررسی در صورت ناسازگاری KSP2 2.3.12:
-  1. ابتدا خطای واقعی و منشأ آن (KSP، AGP، KGP، Gradle یا processor Room) تشخیص داده شود؛ هیچ نسخه پایه‌ای تغییر نکند.
-  2. سپس نسخه دیگری از KSP 2.3.x که در زمان اجرا مستندات رسمی آن با KGP/AGP/Gradle پروژه سازگار باشد، به‌عنوان گزینه مستقل بررسی شود؛ تغییر آن نیز نیازمند ثبت تصمیم و اجازه مالک است.
-  3. گزینه بعدی بررسی KAPT/legacy-kapt با توجه به مدل Kotlin و AGP واقعی پروژه است. مستندات Android برای AGP دارای Built-in Kotlin مسیر `com.android.legacy-kapt` را مطرح می‌کنند؛ نباید فرض کرد این مسیر بدون بررسی تنظیمات فعلی پروژه قابل اعمال است. KAPT در حالت کلی در maintenance mode است و انتخاب دوم محسوب می‌شود.
-  4. Java annotationProcessor فقط در صورت Java-only بودن کد Room قابل بررسی است و برای Entity/DAOهای Kotlin این پروژه گزینه پیش‌فرض مناسبی نیست.
-  5. اگر هیچ مسیر بدون تغییر ابزارهای پایه قابل اتکا نبود، گزینه‌ها و هزینه‌ها گزارش و پیش از هر تغییر نسخه‌ای از مالک تأیید گرفته شود.
-- وابستگی‌های Room و KSP، در صورت تأیید نهایی، فقط در ماژول `core` و build سطح لازم اضافه می‌شوند. Room Runtime/Compiler هر دو روی نسخه 2.8.5 قفل می‌شوند.
-- DataStore برای تنظیمات کوچک باقی می‌ماند. `MarketCycleStore` و قالب JSONL آن برای آرشیو تحلیلی گسترش داده نمی‌شود و دست‌نخورده می‌ماند.
+- پایگاه داده: **Room 2.8.5 در ماژول core**؛ تصمیم معماری مالک.
+- KSP2 2.3.12 گزینه اول پیشنهادی است، اما سازگاری کامل زنجیره Kotlin 2.3.21 + AGP 9.5.0 + Gradle 9.6.0 + KSP2 2.3.12 قطعی یا آزموده‌شده اعلام نمی‌شود.
+- هیچ نسخه‌ای از ابزارهای پایه بدون گزارش گزینه‌ها و تأیید مالک تغییر نمی‌کند.
+- DataStore برای تنظیمات کوچک باقی می‌ماند. MarketCycleStore و JSONL آن برای آرشیو تحلیلی گسترش داده نمی‌شود.
 
-### قرارداد immutable خروجی موتور
-قرارداد مفهومی پیشنهادی، یک مقدار immutable مستقل از نوع موتور است؛ نمونه زیر مشخصات نوعی را نشان می‌دهد، نه کد اجرایی:
+### قرارداد immutable و تطبیق با Resultهای واقعی
+قرارداد یک envelope immutable در لایه adapter/Recorder است. فیلدهای داده‌ای آن دقیقاً از Resultهای موجود گرفته می‌شوند:
 
-```text
-EngineObservation
-- observationId: String                 // شناسه یکتای یک خروجی؛ در تمام retryها ثابت
-- engineType: EngineType                // یکی از چهار نوع زیر
-- insCode: String                       // هویت پایدار ابزار
-- symbol: String                        // snapshot نام در زمان محاسبه
-- computedAtEpochMs: Long               // timestamp همان خروجی موتور
-- score: Double                         // امتیاز خام، بدون گرد کردن یا نرمال‌سازی مجدد
-- signalDirection: BUY | SELL | NEUTRAL // جهت بلوکی مشتق‌شده با آستانه همان موتور
-- engineBias: String                    // برچسب خام موتور، برای حفظ معنای خروجی/عیب‌یابی
-- validPrice: Double?                   // فقط قیمت finite و بزرگ‌تر از صفر؛ در غیر این صورت null
-```
+EngineObservation:
+- observationId: String
+- engineType: FLOW_SHORT | FLOW_MID | SMART_MONEY_SHORT | SMART_MONEY_MID
+- timestampMs: Long
+- score: Double
+- bias: String
+- price: Double
+- symbol: String
+- insCode: String
 
-- `EngineType` فقط یکی از `FLOW_SHORT`، `FLOW_MID`، `SMART_MONEY_SHORT` و `SMART_MONEY_MID` است.
-- تمام فیلدها فقط خواندنی‌اند؛ قرارداد، collection یا reference mutable ندارد. پس از ساخت، همان نمونه در صف و تمام retryها استفاده می‌شود و شناسه آن تغییر نمی‌کند.
-- `score` عین مقدار خروجی موتور است؛ هیچ threshold، ضریب، rounding یا الگوریتمی در Recorder اعمال نمی‌شود.
-- `signalDirection` فقط طبقه‌بندی جهت برای تجمیع بلوک است و با آستانه‌های مصوب ADR-003 تعیین می‌شود: دو موتور کوتاه BUY برای score بزرگ‌تر از 0.3 و SELL برای score کوچک‌تر از -0.3؛ دو موتور میانی BUY برای score بزرگ‌تر یا مساوی +3 و SELL برای score کوچک‌تر یا مساوی -3؛ در غیر این صورت NEUTRAL. score اصلی بدون تغییر حفظ می‌شود.
-- `engineBias` برچسبی است که خود موتور برگردانده است؛ جایگزین `signalDirection` نیست و Recorder آن را بازتفسیر نمی‌کند.
-- قیمت از فیلد price نتیجه موتور می‌آید؛ صفر، منفی، NaN یا Infinity به‌عنوان قیمت معتبر پذیرفته نمی‌شود. قیمت نامعتبر باعث حذف کل observation نمی‌شود؛ فقط جزئیات قیمت آن observation در تجمیع لحاظ نمی‌شود.
-- timestamp از `timestampMs` همان نتیجه موتور گرفته می‌شود، نه زمان دریافت پاسخ، زمان صف‌بندی Recorder یا زمان نوشتن DB.
-- هیچ payload خام API، محاسبات میانی داخلی، ضرایب موتور یا state محاسباتی در این قرارداد قرار نمی‌گیرد.
+- FlowEngineResult: symbol, insCode, timestampMs, price, metrics.score, metrics.bias.
+- SmartMoneyEngineResult: همان شش فیلد با metrics.score و metrics.bias.
+- FlowMidResult: symbol, insCode, timestampMs, price, metrics.score, metrics.bias.
+- SmartMoneyMidResult: همان شش فیلد با metrics.score و metrics.bias.
+- engineType و observationId metadata envelope هستند؛ در Result فعلی وجود ندارند و توسط adapter ساخته می‌شوند. فیلدهای دیگر عیناً از Result خوانده می‌شوند.
+- score از metrics.score بدون گرد کردن، نرمال‌سازی، threshold یا محاسبه مجدد کپی می‌شود.
+- bias از metrics.bias عیناً حفظ می‌شود. جهت بلوک از همین مقدار خام bias تشخیص داده می‌شود؛ فیلد فرضی جداگانه‌ای مانند engineBias یا signalDirection اضافه نمی‌شود و Recorder آستانه score را دوباره اجرا نمی‌کند.
+- مقادیر bias فعلی: خروجی‌های کوتاه «خرید کوتاه»، «فروش کوتاه»، «خنثی» و خروجی‌های میانی «خرید میانی»، «فروش میانی»، «خنثی». هر تغییر در متن/معنای bias باید با نسخه قالب بلوک سازگار شود.
+- price همان Double موجود در Result است، نه فیلد nullable یا مقدار تبدیل‌شده. برای aggregate قیمت، فقط مقدار finite و بزرگ‌تر از صفر وارد محاسبات قیمت می‌شود؛ خود observation و مقدار اصلی آن تغییر نمی‌کند.
+- timestampMs زمان محاسبه Result است، نه زمان تحویل یا ثبت دیتابیس. symbol و insCode نیز عین Result هستند.
+- volume در Resultهای کوتاه وجود دارد، اما در قرارداد بلوک وارد نمی‌شود؛ برای بازسازی مشخصات بلوک مصوب لازم نیست. هیچ فیلد داده‌ای دیگری از جنس فرضی یا محاسبه‌شده به envelope افزوده نمی‌شود.
+- فیلدهای قرارداد primitive یا String immutable هستند و collection/reference mutable ندارند.
 
-### نقطه تحویل خروجی‌های چهار موتور
-اتصال در لایه orchestration موجود یعنی `ShortEngineScheduler` انجام می‌شود؛ الگوریتم موتور و چرخه UI محل اتصال Recorder نیستند.
+### ساخت و چرخه عمر observationId
+- شناسه بلافاصله پس از تولید هر Result و هنگام ساخت envelope در adapter ساخته می‌شود؛ نه هنگام نوشتن Room.
+- روش پیشنهادی: UUID تصادفی با فضای شناسه 128 بیتی (UUIDv4). شناسه دو خروجی مستقل جداست، حتی اگر symbol، insCode، timestamp و score آن‌ها برابر باشند.
+- observationId در کل عمر همان envelope ثابت است؛ تمام retryهای write دقیقاً همان envelope و همان شناسه را استفاده می‌کنند. retry هرگز شناسه تازه تولید نمی‌کند.
+- روی archive_observation_receipts.observation_id قید UNIQUE/PRIMARY KEY قرار می‌گیرد. اگر شناسه موجود با payload یکسان دیده شود، درخواست تکراری همان observation تلقی و بدون افزایش دوباره aggregate خاتمه می‌یابد. اگر شناسه موجود با payload متفاوت برخورد کند، collision تشخیص داده می‌شود؛ شناسه تازه پیش از پذیرش نهایی تولید و سپس تا پایان retryهای آن write ثابت می‌ماند. هیچ دو payload متفاوتی نباید زیر یک receipt ادغام شوند.
+- صف‌ها در حافظه‌اند و outbox پایدار ندارند. با process restart، observationهای commit‌نشده و شناسه‌های صف‌شده از بین می‌روند. اگر همان محاسبه پس از restart دوباره انجام شود، یک observation جدید با UUID جدید ساخته می‌شود؛ شناسه قبلی از صف بازیابی نمی‌شود.
+- بنابراین exactly-once در مرز یک write/retry با receipt و تراکنش اتمیک فراهم می‌شود، اما تحویل تضمین‌شده across process restart ادعا نمی‌شود. قطع برنامه پیش از commit می‌تواند gap تاریخی ایجاد کند؛ افزودن durable outbox تصمیم جداگانه‌ای خارج از این مرحله است.
 
-| نوع خروجی | نقطه دقیق تحویل به Recorder |
+### چهار نقطه تولید و تحویل
+اتصال مفهومی در ShortEngineScheduler باقی می‌ماند؛ الگوریتم‌های موتور تغییر نمی‌کنند.
+
+| نوع | تولید Result و زمان ساخت envelope |
 |---|---|
-| `FLOW_SHORT` | بلافاصله پس از بازگشت موفق `flowEngine.process(...)` و ساخت `FlowEngineResult`؛ مستقل از اجرای بعدی Flow Mid |
-| `FLOW_MID` | بلافاصله پس از بازگشت غیر-null از `midEngineCoordinator.onFlowShortResult(...)`؛ هر نتیجه محاسبه‌شده ثبت می‌شود، حتی اگر `MidSampleHistory.push` نمونه تازه‌ای اضافه نکرده و فقط آخرین نمونه را جایگزین کرده باشد |
-| `SMART_MONEY_SHORT` | بلافاصله پس از بازگشت موفق `smartMoneyEngine.process(...)` و ساخت `SmartMoneyEngineResult`؛ مستقل از اجرای بعدی Smart Money Mid |
-| `SMART_MONEY_MID` | بلافاصله پس از بازگشت غیر-null از `midEngineCoordinator.onSmartMoneyShortResult(...)`؛ هر نتیجه محاسبه‌شده ثبت می‌شود، مستقل از append/replace شدن نمونه داخلی |
+| FLOW_SHORT | بلافاصله پس از بازگشت موفق flowEngine.process(...); envelope با metrics.score/bias همان Result |
+| FLOW_MID | بلافاصله پس از بازگشت non-null از onFlowShortResult(...); حتی وقتی تاریخچه Mid نمونه قبلی را replace کرده باشد |
+| SMART_MONEY_SHORT | بلافاصله پس از بازگشت موفق smartMoneyEngine.process(...) |
+| SMART_MONEY_MID | بلافاصله پس از بازگشت non-null از onSmartMoneyShortResult(...); حتی وقتی تاریخچه Mid نمونه قبلی را replace کرده باشد |
 
-- هر چهار نقطه در چرخه پس‌زمینه Scheduler هستند؛ باز بودن تب، صفحه فعال و سوئیچ «کوتاه / کوتاه و میانی» در این مسیر نقشی ندارند.
-- ثبت Short باید پیش از فراخوانی Mid یا پس از آن با دو مرز خطای جدا انجام شود؛ شکست Recorder برای Short نباید مانع اجرای Mid شود.
-- در وضعیت فعلی، Mid فقط پس از موفقیت موتور Short متناظر محاسبه می‌شود؛ Recorder هیچ موتور یا درخواست API تازه‌ای ایجاد نمی‌کند.
-- خطای محاسبه Mid که Coordinator آن را به null تبدیل می‌کند، خروجی Mid برای ثبت ندارد؛ خطای ثبت خروجی Mid نیز نباید نتیجه Short ثبت‌شده یا چرخه موتور دیگر را rollback کند.
-- اگر خروجی خارج از پنجره بازار یا دارای score نامعتبر باشد، در بلوک روزانه وارد نمی‌شود؛ سیاست دقیق اعتبارسنجی timestamp و score در مرز Recorder اعمال می‌شود، بدون دستکاری محاسبات موتور.
+- هیچ نقطه تحویل به باز بودن تب یا سوئیچ نمایش وابسته نیست.
+- Mid همچنان فقط از Result موفق موتور کوتاه متناظر تغذیه می‌شود و API جدید ندارد.
+- ترتیب اجباری در هر چرخه نماد: ابتدا محاسبه Short، سپس محاسبه Mid متناظر؛ پس از تکمیل محاسبه Mid، envelopeهای هر دو Result ساخته می‌شوند و تازه بعد از آن هر دو به Recorder تحویل داده می‌شوند. هیچ انتظار یا write مربوط به Recorder نباید بین محاسبه Short و محاسبه Mid قرار گیرد.
+- خطای محاسبه Mid طبق رفتار موجود Coordinator همان Mid را null می‌کند؛ در این حالت فقط observation کوتاه وجود دارد. خطای ثبت Short نباید مانع ساخته‌شدن یا تحویل Mid شود.
 
-### تجمیع دقیقه‌ای و بازسازی بلوک
-مدل رابطه‌ای پایه شامل `archive_days`، `archive_symbols` و `archive_engine_minutes` است. برای جلوگیری از دوباره‌شماری در retry، یک جدول رسید کوچک نیز افزوده می‌شود:
+### استقلال واقعی صف‌ها و رفتار producer
+چهار Channel مستقل به‌تنهایی کافی نیستند. تضمین جداسازی در این طرح بر قرارداد فراخوانی producer نیز متکی است:
+1. برای هر EngineType یک bounded Channel و یک writer worker مستقل وجود دارد؛ ظرفیت اولیه پیشنهادی هرکدام 256 observation است.
+2. Scheduler فقط از تحویل غیرمسدودکننده trySend استفاده می‌کند. استفاده از send تعلیقی، runBlocking، انتظار برای ظرفیت، یا await کردن پایان write در مسیر موتور ممنوع است.
+3. در چرخه Flow، هر دو محاسبه Flow Short و Flow Mid قبل از اولین فراخوانی Recorder تمام می‌شوند. سپس trySend(FLOW_SHORT) و trySend(FLOW_MID) دو فراخوانی مستقل‌اند؛ نتیجه ناموفق/exception در فراخوانی اول حق return زودهنگام، throw یا skip کردن فراخوانی دوم را ندارد.
+4. همین ترتیب برای Smart Money اعمال می‌شود: ابتدا Short و سپس Mid محاسبه؛ بعد trySend(SMART_MONEY_SHORT) و trySend(SMART_MONEY_MID) مستقل و غیرمسدودکننده اجرا می‌شوند.
+5. هر offer خطای خودش را در همان مرز می‌گیرد و به caller exception نمی‌دهد. بنابراین پرشدن یا بسته بودن صف FLOW_SHORT نمی‌تواند تحویل FLOW_MID را در همان چرخه متوقف کند؛ همین تضمین برای جفت Smart Money برقرار است. چون offerها suspend نیستند، اشباع یک صف چرخه بعدی producer را هم پشت همان صف متوقف نمی‌کند.
+6. writerها تراکنش‌های کوتاه و مستقل دارند؛ یک observation در تراکنش موتور دیگر شریک نیست و rollback خطای یک observation به موتور دیگر سرایت نمی‌کند.
 
-4. `archive_observation_receipts`
-   - `observation_id` کلید یکتا؛ همراه کلید روز، insCode، engineType و minuteIndex.
-   - درج رسید و به‌روزرسانی aggregate باید در یک تراکنش Room انجام شوند. اگر رسید از قبل وجود داشته باشد، aggregate دوباره افزایش نمی‌یابد.
-   - حذف روز در retention، رسیدهای وابسته را نیز cascade حذف می‌کند.
+**سیاست پرشدن صف: حذف صریح خروجی جدید همان صف (drop-latest)، نه انتظار.**
+- اگر trySend به علت پر بودن صف موفق نشود، همان observation پذیرفته نمی‌شود؛ Scheduler منتظر ظرفیت نمی‌ماند و موتور محاسباتی کند نمی‌شود.
+- رخداد RECORDER_QUEUE_FULL_DROPPED با engineType، insCode، observationId و عمق صف در DiagnosticLog ثبت می‌شود. حذف بی‌صدا مجاز نیست.
+- اشباع FLOW_SHORT فقط می‌تواند observation همان FLOW_SHORT را از دست بدهد؛ فراخوانی FLOW_MID همچنان انجام می‌شود. اشباع SMART_MONEY_SHORT نیز به همین شکل بر SMART_MONEY_MID اثر ندارد. اشباع هر صف میانی هم به صف کوتاه یا موتور دیگر سرایت نمی‌کند.
+- محاسبه Mid پیش از هر offer احتمالی Recorder انجام شده است؛ بنابراین انتظار احتمالی وجود ندارد و Mid قبل از پذیرش/رد observation کوتاه محاسبه شده است.
+- برای Queue Full retry انجام نمی‌شود؛ چون observation وارد صف نشده و نگه‌داشتن retry در producer می‌تواند coupling و backlog نامحدود ایجاد کند. رویداد drop قابل مشاهده و قابل شمارش است.
+- خطای write پس از پذیرش در صف: یک تلاش اولیه و حداکثر دو retry برای همان envelope با backoff پیشنهادی 1s و 5s؛ همان observationId در همه تلاش‌ها ثابت می‌ماند. پس از exhaustion رخداد RECORDER_WRITE_FAILED ثبت می‌شود. retry نامحدود و retry روی CancellationException ممنوع است.
+- صف حافظه‌ای است؛ process restart قبل از commit می‌تواند observationهای صف‌شده را از بین ببرد. این موضوع با خطای Queue Full متفاوت است و رخداد/محدودیت جداگانه دارد.
 
-در `archive_symbols` کلید مرکب دقیقاً `(day_key, ins_code)` است.
-در `archive_engine_minutes` کلید مرکب `(day_key, ins_code, engine_type, minute_index)` است.
+**مرز تضمین SQLite:**
+- تضمین بالا، استقلال producerها، Channelها، پذیرش/رد صف و مرز خطای تراکنش را پوشش می‌دهد؛ یک صف اشباع‌شده باعث backpressure صف دیگر نمی‌شود.
+- چون هر چهار worker به یک فایل SQLite مشترک وصل‌اند، قفل writer داخلی SQLite می‌تواند commitهای هم‌زمان را از نظر زمانی serialize کند و موجب تأخیر موقت یک worker دیگر شود. هیچ طراحی روی یک فایل SQLite نمی‌تواند عدم تأخیر مطلق در سطح قفل فیزیکی دیسک را تضمین کند.
+- بنابراین تضمین معماری این است: عدم انتظار روی Channel دیگر، عدم وابستگی producerها، عدم rollback یا انتشار خطای یک موتور به دیگری و ادامه retry مستقل؛ نه تضمین commit هم‌زمان یا latency صفر در SQLite. تراکنش‌ها باید کوچک و بدون کار غیر DB داخل transaction باشند.
 
-برای هر موتور و دقیقه، این داده‌ها مستقل تجمیع می‌شوند:
-- `buy_max_score` و `sell_max_abs_score`: بیشینه امتیاز خام هر جهت؛ فروش به‌صورت قدرمطلق ذخیره می‌شود.
-- `buy_count` و `sell_count`: تعداد observationهای سیگنال‌دار هر جهت؛ هر observation یکتا حداکثر یک بار شمرده می‌شود.
-- `first_buy_at` و `first_sell_at`: زمان اولین سیگنال هر جهت برای تعیین ترتیب نیمه‌ها.
-- `price_sum` و `price_count`: مجموع و تعداد قیمت‌های معتبر برای بازسازی میانگین دقیق.
-- `first_price`، `last_price`، `min_price` و `max_price` به‌همراه timestamp اولین/آخرین قیمت: جزئیات قیمت درون دقیقه بدون اتکا به داده خام.
-- هر موتور و هر جهت فقط از observationهای همان engineType تغذیه می‌شود؛ هیچ مقدار بین موتورهای کوتاه/میانی یا Flow/Smart Money مخلوط نمی‌شود.
-
-قواعد بلوک:
-- شدت هر جهت: `0.6 × min(1, abs(maxScore) / 10) + 0.4 × min(1, count / 4)`.
-- پله رنگ سبز/قرمز با مرزهای شدت 0.25، 0.50 و 0.75؛ بلوک بدون سیگنال خنثی است. رنگ ثابت/hex منبع اصلی ذخیره‌سازی نیست.
-- اگر هر دو جهت حاضر باشند، نسبت عرض بر اساس `max(abs(buyMax), abs(sellMax)) / (abs(buyMax) + abs(sellMax))` و محدود به 25 تا 75 درصد است. جهت اولین timestamp سمت چپ قرار می‌گیرد؛ در تساوی timestamp، قدرت بیشتر و سپس قاعده tie-break ثابت و مستند به کار می‌رود.
-- میانگین قیمت از `price_sum / price_count` و آخرین/اولین/بازه قیمت از فیلدهای مربوط بازسازی می‌شوند؛ گرد کردن فقط در UI انجام می‌شود.
-- `minute_index` از 0 تا 224، نسبت به 08:45 تهران و برای بازه [08:45, 12:30) است.
-
-### خطا، صف و retry
-- شکست ثبت هر observation در مرز همان `engineType + insCode + observationId` ایزوله می‌شود؛ چهار موتور و نمادهای دیگر تراکنش مشترک ندارند.
-- Recorder در مسیر محاسباتی observation immutable را به صف محدود و مستقل همان موتور تحویل می‌دهد. اگر صف پر باشد، backpressure فقط همان producer/موتور را موقتاً منتظر می‌گذارد؛ صف یا worker سه موتور دیگر مسدود نمی‌شود. exception مربوط به enqueue یا writer به worker pool سایر موتورها نشت نمی‌کند.
-- چهار صف/worker مستقل برای چهار EngineType در نظر گرفته می‌شود تا backlog یا خرابی یک نوع موتور سه نوع دیگر را مسدود نکند.
-- ظرفیت اولیه پیشنهادی هر صف: 256 observation. صف نامحدود مجاز نیست. در پرشدن صف، producer همان موتور backpressure می‌گیرد تا ظرفیت آزاد شود؛ این می‌تواند نرخ همان موتور را موقتاً کند کند، اما موتورهای دیگر و صف‌های آن‌ها را متوقف نمی‌کند. رخداد `RECORDER_QUEUE_SATURATED` با engineType و عمق صف در DiagnosticLog ثبت می‌شود. ظرفیت باید در مرحله پیاده‌سازی با اندازه واقعی واچ‌لیست/نرخ refresh بازبینی شود.
-- خطای نوشتن Room: یک تلاش اولیه و حداکثر دو retry برای همان observation (سه تلاش در مجموع)، با backoff محدود پیشنهادی 1s و 5s. retry نامحدود، حلقه بی‌پایان و retry روی CancellationException ممنوع است.
-- در تمام retryها همان observationId استفاده می‌شود؛ جدول رسید و تراکنش واحد مانع دوباره‌شماری در صورت تکرار درخواست می‌شوند.
-- پس از exhaustion، رخداد `RECORDER_WRITE_FAILED` با جزئیات غیرحساس در DiagnosticLog ثبت می‌شود؛ `MarketCycleStore` گسترش داده نمی‌شود. لاگ‌کردن خطا نباید خودش باعث exception به موتور شود.
-- صف retry در حافظه است؛ توقف اجباری/فرایندکشی قبل از flush ممکن است observationهای صف‌شده را از دست بدهد. تضمین دوام قبل از commit دیتابیس وجود ندارد؛ این محدودیت باید صریح بماند، نه اینکه با ادعای ذخیره قطعی پنهان شود.
+### تجمیع دقیقه‌ای و رسیدها
+- جداول پایه: archive_days، archive_symbols و archive_engine_minutes. جدول archive_observation_receipts برای idempotency افزوده می‌شود.
+- کلید مرکب archive_symbols دقیقاً (day_key, ins_code) است.
+- کلید مرکب archive_engine_minutes دقیقاً (day_key, ins_code, engine_type, minute_index) است.
+- درج receipt و به‌روزرسانی aggregate برای یک observation در یک تراکنش Room انجام می‌شود. تکرار همان observationId aggregate را دوباره افزایش نمی‌دهد.
+- هر موتور و هر جهت فقط از observationهای همان EngineType تغذیه می‌شود.
+- داده‌های aggregate شامل بیشینه امتیاز هر جهت، شمار observationهای یکتا در هر جهت، timestamp اولین سیگنال هر جهت، مجموع/تعداد قیمت معتبر، اولین/آخرین/کمینه/بیشینه قیمت و timestamp اولین/آخرین قیمت است.
+- timestamp از timestampMs Result می‌آید. minute_index در بازه [08:45, 12:30) تهران، از 0 تا 224 است.
+- شدت، پله رنگ و تقسیم دوطرفه مطابق فرمول مصوب ADR-003 بازسازی می‌شوند؛ bias خام جهت را مشخص می‌کند و score خام برای شدت نگه داشته می‌شود. هیچ score تازه‌ای در Recorder ساخته نمی‌شود.
 
 ### نسخه قالب بلوک
-- مقدار اولیه `block_format_version = 1` برای تمام روزهایی که با نخستین نسخه این قالب ایجاد می‌شوند.
-- این مقدار از `@Database(version)` مستقل است؛ تغییر schema لزوماً به معنی تغییر block format نیست.
-- نسخه فقط وقتی افزایش می‌یابد که معنا یا قابلیت بازسازی داده ذخیره‌شده تغییر کند؛ از جمله آستانه‌های جهت، فرمول شدت، شمارش observationها، قانون تقسیم دوطرفه/ترتیب، semantics قیمت یا فیلدهای ضروری تجمیع.
-- تغییر صرفاً داخلی کد یا بهینه‌سازی query که خروجی بازسازی را تغییر نمی‌دهد، نسخه را افزایش نمی‌دهد.
-- تغییر صرفاً ظاهری UI که روی داده ذخیره‌شده و معنای بلوک اثر ندارد، نسخه را افزایش نمی‌دهد؛ تغییر در قرارداد رنگ/شدت یا تفسیر داده، افزایش نسخه می‌خواهد.
-- هر نسخه جدید باید migration/backfill یا قاعده سازگاری خواندن نسخه‌های قدیمی را مستند کند. داده قدیمی نباید بی‌صدا با semantics نسخه جدید تفسیر شود.
+- مقدار اولیه block_format_version = 1.
+- این نسخه از @Database(version) مستقل است.
+- تغییر semantics جهت/bias، شدت، شمارش observationها، تقسیم و ترتیب دوطرفه، یا تفسیر داده قیمت نیازمند افزایش نسخه است. تغییر داخلی بدون تغییر خروجی بازسازی یا تغییر صرفاً ظاهری UI نیازمند افزایش نیست.
+- برای هر نسخه جدید، migration/backfill یا سیاست خواندن نسخه قدیمی باید صریح باشد؛ تفسیر خاموش داده قدیمی با semantics جدید ممنوع است.
 
 ### زمان، آرشیو و چرخه عمر
-- مرز روز و بازار بر اساس `Asia/Tehran`؛ timestamp رویداد به epoch milliseconds حفظ می‌شود.
-- «امروز» گزینه ثابت اول و جدا از فهرست آرشیو روزهای گذشته است؛ فهرست آرشیو روزهای دارای داده را از جدید به قدیم نشان می‌دهد.
-- سقف نگهداری 20 روز کاری دارای داده است؛ امروز در صورت داشتن داده جزو سقف است. روز بدون داده در شمارش نیست.
-- `reconcileDay` در شروع برنامه، شروع سرویس و پیش از اولین ثبت روز اجرا می‌شود؛ روزهای OPEN قدیمی پس از خاموشی چندروزه به ARCHIVED تغییر می‌کنند.
-- خواندن تاریخچه فقط از DAO محلی است و هیچ درخواست جدیدی به API بازار ارسال نمی‌کند.
-- حافظه محاسباتی روزانه چهار موتور از دیتابیس آرشیو جداست و آرشیو هرگز ورودی موتور نیست.
-- snapshot نام، نام کامل و ترتیب نماد در `archive_symbols` باقی می‌ماند حتی اگر نماد بعداً از واچ‌لیست حذف شود.
+- مرز روز و بازار بر اساس Asia/Tehran؛ «امروز» گزینه ثابت اول و جدا از آرشیو روزهای گذشته است.
+- آرشیو روزهای گذشته دارای داده را از جدید به قدیم نشان می‌دهد؛ سقف نگهداری 20 روز کاری دارای داده است و امروز در صورت داشتن داده جزو سقف محسوب می‌شود.
+- reconcileDay در شروع برنامه، شروع سرویس و پیش از اولین ثبت روز اجرا می‌شود تا روزهای OPEN قدیمی پس از خاموشی چندروزه ARCHIVED شوند.
+- خواندن تاریخچه فقط از DAO محلی است و API بازار فراخوانی نمی‌شود.
+- حافظه محاسباتی روزانه موتورها از دیتابیس آرشیو جداست؛ snapshot نام/نام کامل/ترتیب نماد در آرشیو پس از حذف نماد از واچ‌لیست باقی می‌ماند.
 
 ### فایل‌های احتمالی مرحله پیاده‌سازی
-- `gradle/libs.versions.toml` و `build.gradle.kts` ریشه: تعریف نسخه/پلاگین Room و KSP در حد لازم، بدون تغییر نسخه‌های پایه.
-- `core/build.gradle.kts`: Room Runtime و Room Compiler/KSP یا گزینه جایگزین تأییدشده.
-- بسته جدید `core/src/main/java/ir/miaad/optionheatmap/core/archive/`: قرارداد observation، enumها، Recorder، writer، Room Database، Entity، DAO و migration.
-- `core/src/main/java/ir/miaad/optionheatmap/core/service/ShortEngineScheduler.kt`: چهار نقطه تحویل خروجی.
-- `core/src/main/java/ir/miaad/optionheatmap/core/monitor/MidEngines.kt`: فقط اگر لازم باشد خروجی‌های موجود برای adapter قابل دسترس شوند؛ الگوریتم و semantics نمونه‌برداری تغییر نمی‌کنند.
-- `FlowEngine.kt` و `SmartMoneyEngine.kt`: ترجیحاً بدون تغییر الگوریتم؛ adapter خروجی در لایه orchestration ساخته شود.
-- `WorkCalendarRepository.kt` یا utility تاریخ مشترک: تبدیل timestamp به روز شمسی.
-- `MainActivity.kt` و `DataSyncService.kt`: اجرای reconcile در startup، مطابق طراحی مرحله 5-A.
-- `DECISIONS.md` و `STATUS.md`: ثبت تصمیم‌ها و وضعیت واقعی.
-- `MarketCycleStore`، ماژول‌های UI و فایل‌های بلوک زمانی در این مرحله تغییر نمی‌کنند.
+- gradle/libs.versions.toml و build.gradle.kts ریشه: تعریف Room/KSP در حد لازم، بدون تغییر نسخه‌های پایه.
+- core/build.gradle.kts: Room Runtime و Compiler/KSP یا گزینه جایگزین مورد تأیید.
+- بسته جدید core/src/main/java/ir/miaad/optionheatmap/core/archive/: envelope، enumها، Recorder، writerها، Room Database، Entity، DAO و migration.
+- core/src/main/java/ir/miaad/optionheatmap/core/service/ShortEngineScheduler.kt: ساخت envelope و چهار نقطه تحویل مستقل.
+- MidEngines.kt فقط اگر دسترسی adapter به Result لازم شود؛ الگوریتم‌ها و semantics نمونه‌برداری تغییر نمی‌کنند.
+- WorkCalendarRepository.kt یا utility تاریخ مشترک؛ MainActivity.kt و DataSyncService.kt برای reconcile.
+- MarketCycleStore، موتورهای محاسباتی، API، UI و بلوک‌های نمایشی در این مرحله تغییر نمی‌کنند.
 
-### مزایا، محدودیت‌ها و ریسک‌ها
-- مزایا: قرارداد واحد و immutable، حفظ score خام، جهت‌گذاری مستقل با آستانه موتور، جداسازی الگوریتم از persistence، retry محدود و جلوگیری از دوباره‌شماری، استقلال صف‌های چهار موتور.
-- محدودیت: آرشیو برای بازسازی بلوک و جزئیات قیمت طراحی شده، نه replay کامل موتور از payload خام بازار.
-- ریسک اصلی: backpressure ممکن است چرخه همان موتور را کند کند؛ retryهای حافظه‌ای نیز در توقف اجباری قبل از commit می‌توانند باعث شکاف تاریخی شوند. ظرفیت صف و نرخ نوشتن باید در پایان مراحل سنجیده شود.
-- ریسک دوم: خروجی Mid پس از هر محاسبه ثبت می‌شود، حتی اگر نمونه داخلی Mid در push فعلی replace شده باشد؛ این عمدی است تا تغییرات محاسبه‌شده میان‌مدت در بلوک از دست نرود.
+### ریسک‌ها و محدودیت‌ها
+- Drop-latest هنگام اشباع از توقف زنجیره جلوگیری می‌کند اما ممکن است observation همان EngineType را از دست بدهد؛ DiagnosticLog باید شمارش و جزئیات این شکاف را حفظ کند.
+- صف حافظه‌ای در process restart دوام ندارد؛ تضمین تحویل پس از restart نیازمند durable outbox و تصمیم جداگانه است.
+- SQLite writer lock می‌تواند تأخیر زمانی بین commitها ایجاد کند؛ استقلال خطا و صف تضمین می‌شود، نه parallel commit یا latency صفر.
+- آرشیو برای بازسازی بلوک و جزئیات قیمت است، نه replay کامل موتور از payload خام بازار.
 
-### اعتبارسنجی و وضعیت
-- هیچ کد اجرایی، UI، entity، DAO، dependency، نسخه ابزار یا تستی در مرحله طراحی تغییر نمی‌کند.
-- تست‌ها و Build طبق تصمیم مالک به پایان تمام مراحل موکول شده‌اند.
-- منابع فنی بررسی‌شده:
-  - [KSP requirements and compatibility](https://kotlinlang.org/docs/ksp-overview.html)
-  - [Android: Migrate from kapt to KSP](https://developer.android.com/build/migrate-to-ksp)
-  - [Room releases and compiler configuration](https://developer.android.com/jetpack/androidx/releases/room)
+### وضعیت و اعتبارسنجی
+- این ADR همچنان پیشنهاد طراحی در انتظار تأیید نهایی مالک است.
+- این اصلاح فقط مستندات را تغییر می‌دهد؛ هیچ کد اجرایی، API، UI، تنظیم Build، dependency یا نسخه ابزاری تغییر نمی‌کند.
+- تست و Build اجرا نمی‌شوند؛ طبق تصمیم مالک به پایان تمام مراحل موکول‌اند.

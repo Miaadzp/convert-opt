@@ -35,8 +35,18 @@ import ir.miaad.optionheatmap.core.data.WatchlistItem
 import ir.miaad.optionheatmap.core.monitor.FlowEngineResult
 import ir.miaad.optionheatmap.core.monitor.FlowMidResult
 import ir.miaad.optionheatmap.core.monitor.ShortEngineRegistry
-import ir.miaad.optionheatmap.monitoroption.MonitorColors
 import java.util.Locale
+
+private object FlowColors {
+    val Dark = Color(0xFF1F2630)
+    val Light = Color(0xFF29313C)
+    val Up = Color(0xFF2EBB84)
+    val Down = Color(0xFFF2475F)
+    val TextMain = Color(0xFFE6EAF0)
+    val TextDim = Color(0xFF8A94A3)
+    val Neutral = Color(0xFF3A4452)
+    val Accent = Color(0xFFF5C84C)
+}
 
 private const val TABLE_WIDTH_SHORT_DP = 1_040
 private const val TABLE_WIDTH_COMBINED_DP = 1_255
@@ -54,7 +64,7 @@ fun FlowOrderScreen(
     }
 
     Column(
-        Modifier.fillMaxSize().background(MonitorColors.Dark).padding(10.dp),
+        Modifier.fillMaxSize().background(FlowColors.Dark).padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(
@@ -69,12 +79,12 @@ fun FlowOrderScreen(
                 onViewModeChange(OrderFlowViewMode.SHORT_AND_MID)
             }
             Spacer(Modifier.weight(1f))
-            Text("${rows.size} نماد", color = MonitorColors.TextDim, fontSize = 11.sp)
+            Text("${rows.size} نماد", color = FlowColors.TextDim, fontSize = 11.sp)
         }
 
         if (rows.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("نماد فعالی در واچ‌لیست وجود ندارد", color = MonitorColors.TextDim, fontSize = 13.sp)
+                Text("نماد فعالی در واچ‌لیست وجود ندارد", color = FlowColors.TextDim, fontSize = 13.sp)
             }
         } else {
             Column(
@@ -84,7 +94,7 @@ fun FlowOrderScreen(
                     .requiredWidth((if (viewMode.showsMidColumns) TABLE_WIDTH_COMBINED_DP else TABLE_WIDTH_SHORT_DP).dp)
             ) {
                 FlowTableHeader(showMid = viewMode.showsMidColumns)
-                Spacer(Modifier.fillMaxWidth().height(1.dp).background(MonitorColors.Neutral))
+                Spacer(Modifier.fillMaxWidth().height(1.dp).background(FlowColors.Neutral))
                 rows.forEachIndexed { index, row ->
                     FlowTableLine(
                         symbol = row.symbol,
@@ -93,7 +103,7 @@ fun FlowOrderScreen(
                         showMid = viewMode.showsMidColumns,
                         striped = index % 2 == 1
                     )
-                    Spacer(Modifier.fillMaxWidth().height(1.dp).background(MonitorColors.Light))
+                    Spacer(Modifier.fillMaxWidth().height(1.dp).background(FlowColors.Light))
                 }
             }
         }
@@ -104,14 +114,14 @@ fun FlowOrderScreen(
 private fun ViewModeChip(text: String, selected: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.clip(RoundedCornerShape(8.dp))
-            .background(if (selected) MonitorColors.Accent else MonitorColors.Light)
+            .background(if (selected) FlowColors.Accent else FlowColors.Light)
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text,
-            color = if (selected) MonitorColors.Dark else MonitorColors.TextMain,
+            color = if (selected) FlowColors.Dark else FlowColors.TextMain,
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold
         )
@@ -120,7 +130,7 @@ private fun ViewModeChip(text: String, selected: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun FlowTableHeader(showMid: Boolean) {
-    FlowTableRowLayout(background = MonitorColors.Light) {
+    FlowTableRowLayout(background = FlowColors.Light) {
         HeaderCell("نماد", 100)
         HeaderCell("قیمت", 100)
         HeaderCell("امتیاز کوتاه", 105)
@@ -149,17 +159,17 @@ private fun FlowTableLine(
 ) {
     val metrics = short?.metrics
     val midMetrics = mid?.metrics
-    FlowTableRowLayout(background = if (striped) MonitorColors.Light else MonitorColors.Dark) {
-        ValueCell(symbol, 100, MonitorColors.TextMain, bold = true)
+    FlowTableRowLayout(background = if (striped) FlowColors.Light else FlowColors.Dark) {
+        ValueCell(symbol, 100, FlowColors.TextMain, bold = true)
         ValueCell(short?.price?.let(::formatPrice) ?: "—", 100)
         ValueCell(metrics?.score?.let(::formatScore) ?: "—", 105, scoreColor(metrics?.score), bold = true)
         ValueCell(metrics?.bias ?: "—", 110, scoreColor(metrics?.score))
         if (showMid) {
             val midScore = midMetrics?.score
             val midColor = when (midSignalTone(midScore)) {
-                MidSignalTone.POSITIVE -> MonitorColors.Up
-                MidSignalTone.NEGATIVE -> MonitorColors.Down
-                MidSignalTone.NEUTRAL -> MonitorColors.TextDim
+                MidSignalTone.POSITIVE -> FlowColors.Up
+                MidSignalTone.NEGATIVE -> FlowColors.Down
+                MidSignalTone.NEUTRAL -> FlowColors.TextDim
             }
             ValueCell(midScore?.let(::formatScore) ?: "—", 105, midColor, bold = true)
             ValueCell(midMetrics?.bias ?: "—", 110, midColor)
@@ -189,12 +199,12 @@ private fun FlowTableRowLayout(
 @Composable
 private fun HeaderCell(text: String, width: Int) {
     Box(Modifier.width(width.dp).padding(horizontal = 2.dp), contentAlignment = Alignment.Center) {
-        Text(text, color = MonitorColors.TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 1)
+        Text(text, color = FlowColors.TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 1)
     }
 }
 
 @Composable
-private fun ValueCell(text: String, width: Int, color: Color = MonitorColors.TextMain, bold: Boolean = false) {
+private fun ValueCell(text: String, width: Int, color: Color = FlowColors.TextMain, bold: Boolean = false) {
     Box(Modifier.width(width.dp).padding(horizontal = 2.dp), contentAlignment = Alignment.Center) {
         Text(
             text = text,
@@ -208,10 +218,10 @@ private fun ValueCell(text: String, width: Int, color: Color = MonitorColors.Tex
 }
 
 private fun scoreColor(score: Double?): Color = when {
-    score == null -> MonitorColors.TextDim
-    score >= 2.2 -> MonitorColors.Up
-    score <= -2.2 -> MonitorColors.Down
-    else -> MonitorColors.TextMain
+    score == null -> FlowColors.TextDim
+    score >= 2.2 -> FlowColors.Up
+    score <= -2.2 -> FlowColors.Down
+    else -> FlowColors.TextMain
 }
 
 private fun formatPrice(value: Double): String =

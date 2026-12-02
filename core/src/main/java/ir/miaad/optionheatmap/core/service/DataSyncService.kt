@@ -233,8 +233,19 @@ class DataSyncService : Service() {
         }
     }
 
-    private fun stopForMonitoringDisabled() {
-        scheduleStopMonitoring("USER_DISABLED", startId = null, expectedRevision = null)
+    private suspend fun stopForMonitoringDisabled() {
+        // The settings flow has already observed monitoringRequested=false. Capture
+        // the command generation before reading the durable revision so a concurrent
+        // newer Start either invalidates this handoff or runs after it and re-queues.
+        val generation = synchronized(lifecycleLock) { lifecycleCommandGeneration }
+        val revision = try {
+            SettingsRepository.readMonitoringCommandRevision()
+        } catch (error: Exception) {
+            DiagnosticLog.e("OH-DataSync", "Could not read Stop revision from settings watcher", error)
+            null
+        }
+        scheduleStopMonitoring("USER_DISABLED", startId = null, expectedRevision = revision,
+            expectedLifecycleGeneration = generation)
     }
 
     private fun scheduleStopMonitoring(

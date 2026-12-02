@@ -275,6 +275,7 @@
 ### طراحی پیشنهادی برای گام بعد
 - durable outbox/spool مستقل برای هر EngineType منبع حقیقت باشد؛ RAM queue صرفاً بافر محدود و سریع.
 - workerهای چهار مسیر مستقل باشند؛ replay پس از restart با همان observationId و receipt یکتا انجام شود.
+- درج receipt و aggregate اتمیک است؛ خطای aggregate، رکورد durable را pending نگه می‌دارد. پس از پذیرش پایدار، یک تلاش اولیه و حداکثر دو retry با backoff پیشنهادی 1s و 5s انجام می‌شود؛ پس از exhaustion، RECORDER_WRITE_FAILED ثبت و رکورد برای recovery حفظ می‌شود. CancellationException retry نمی‌شود.
 - ظرفیت با نرخ واقعی ورودی هر EngineType، اندازه متوسط envelope و مدت اختلال قابل تحمل محاسبه شود؛ ظرفیت ثابت 256 بدون اندازه‌گیری پذیرفته نیست.
 - برای هر مسیر quota، هشدار high-water، backlog count، قدیمی‌ترین timestamp معوق و زمان آخرین commit پایدار ثبت شود.
 - در quota کامل یا خرابی storage یک مسیر، backpressure فقط برای همان مسیر فعال شود. drop-latest فقط سیاست اضطراری و نیازمند تأیید صریح مالک است.

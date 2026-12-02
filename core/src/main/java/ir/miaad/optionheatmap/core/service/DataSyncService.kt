@@ -166,7 +166,7 @@ class DataSyncService : Service() {
                     val settings = SettingsRepository.settings.first()
                     MonitorDataStore.updateAlertConfig(settings.toAlertConfig())
                     AlertCenter.setVisibleLimit(settings.visibleAlertCount)
-                    if (!settings.monitoringEnabled) {
+                    if (!settings.monitoringRequested) {
                         stopForMonitoringDisabled()
                         return@launch
                     }

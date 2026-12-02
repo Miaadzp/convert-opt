@@ -77,7 +77,16 @@ object WorkCalendarRepository {
         }
     }
 
-    fun currentJalaliDate(): JalaliDate = jalaliDate(System.currentTimeMillis())
+    private val tehranZone = ZoneId.of("Asia/Tehran")
+
+    fun currentJalaliDate(): JalaliDate = jalaliDateAt(System.currentTimeMillis())
+
+    /** Jalali date for an absolute timestamp, using the repository's Tehran date conversion. */
+    fun jalaliDateAt(epochMs: Long): JalaliDate = jalaliDate(epochMs)
+
+    /** Tehran-local date/time for archive and market-session calculations. */
+    fun tehranDateTimeAt(epochMs: Long): ZonedDateTime =
+        Instant.ofEpochMilli(epochMs).atZone(tehranZone)
 
     fun monthLength(year: Int, month: Int): Int = JalaliConverter.monthLength(year, month)
 
@@ -115,7 +124,7 @@ object WorkCalendarRepository {
         saved
     }
 
-    fun isMarketWindowOpen(now: ZonedDateTime = ZonedDateTime.now(ZoneId.of("Asia/Tehran"))): Boolean {
+    fun isMarketWindowOpen(now: ZonedDateTime = ZonedDateTime.now(tehranZone)): Boolean {
         if (now.hour * 3600 + now.minute * 60 + now.second < 8 * 3600 + 44 * 60) return false
         if (now.hour * 3600 + now.minute * 60 + now.second >= 12 * 3600 + 32 * 60) return false
         val date = jalaliDate(now.toInstant().toEpochMilli())
@@ -249,7 +258,7 @@ object WorkCalendarRepository {
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
     private fun jalaliDate(epochMs: Long): JalaliDate {
-        val localDate = LocalDate.ofInstant(Instant.ofEpochMilli(epochMs), ZoneId.of("Asia/Tehran"))
+        val localDate = LocalDate.ofInstant(Instant.ofEpochMilli(epochMs), tehranZone)
         return JalaliConverter.fromGregorian(localDate)
     }
 }

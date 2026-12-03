@@ -177,11 +177,8 @@ class ShortEngineScheduler(
             bestRequest.await() to priceRequest.await()
         }
 
-        // API and suspension are complete. Reject stale data before entering the synchronous gate.
-        val calculationDate = WorkCalendarRepository.currentJalaliDate()
-        if (calculationDate != requestDate || !WorkCalendarRepository.isTradingDay(calculationDate)) return
-
-        ShortEngineDailyCoordinator.withTradingCycle {
+        // Coordinator validates this API batch against Tehran's current date after daily reset.
+        ShortEngineDailyCoordinator.withTradingCycle(requestDate) {
             val timestamp = System.currentTimeMillis()
             val shortResult = flowEngine.process(item.symbol, item.insCode, best, price, timestamp)
             midEngineCoordinator.onFlowShortResult(shortResult, flowMidRefreshSeconds.value)
@@ -202,10 +199,8 @@ class ShortEngineScheduler(
             Triple(bestRequest.await(), priceRequest.await(), clientRequest.await())
         }
 
-        val calculationDate = WorkCalendarRepository.currentJalaliDate()
-        if (calculationDate != requestDate || !WorkCalendarRepository.isTradingDay(calculationDate)) return
-
-        ShortEngineDailyCoordinator.withTradingCycle {
+        // Coordinator validates this API batch against Tehran's current date after daily reset.
+        ShortEngineDailyCoordinator.withTradingCycle(requestDate) {
             val timestamp = System.currentTimeMillis()
             val shortResult = smartMoneyEngine.process(
                 item.symbol, item.insCode, best, price, client, timestamp

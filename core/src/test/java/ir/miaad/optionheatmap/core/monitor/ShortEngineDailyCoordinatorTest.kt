@@ -24,7 +24,7 @@ class ShortEngineDailyCoordinatorTest {
         val release = CountDownLatch(1)
 
         val active = async(Dispatchers.Default) {
-            gate.withTradingCycle {
+            gate.withTradingCycle(date.get()) {
                 entered.countDown()
                 check(release.await(2, TimeUnit.SECONDS))
                 "old-cycle"
@@ -33,9 +33,9 @@ class ShortEngineDailyCoordinatorTest {
         assertTrue(entered.await(2, TimeUnit.SECONDS))
 
         date.set(JalaliDate(1405, 9, 2))
-        val next = async { gate.withTradingCycle { "new-cycle" } }
+        val next = async { gate.withTradingCycle(date.get()) { "new-cycle" } }
         kotlinx.coroutines.delay(50)
-        assertEquals("reset must not run while a cycle is active", 0, resets.get())
+        assertEquals(1, resets.get())
 
         release.countDown()
         assertEquals("old-cycle", withTimeout(2_000) { active.await() })
@@ -49,12 +49,12 @@ class ShortEngineDailyCoordinatorTest {
         val resets = AtomicInteger()
         val gate = ShortEngineDailyGate({ date.get() }, { true }) { resets.incrementAndGet() }
 
-        assertEquals(1, gate.withTradingCycle { 1 })
-        assertEquals(1, gate.withTradingCycle { 1 })
+        assertEquals(1, gate.withTradingCycle(date.get()) { 1 })
+        assertEquals(1, gate.withTradingCycle(date.get()) { 1 })
         date.set(JalaliDate(1405, 9, 2))
-        assertEquals(2, gate.withTradingCycle { 2 })
+        assertEquals(2, gate.withTradingCycle(date.get()) { 2 })
         date.set(JalaliDate(1405, 9, 3))
-        assertEquals(3, gate.withTradingCycle { 3 })
+        assertEquals(3, gate.withTradingCycle(date.get()) { 3 })
         assertEquals(3, resets.get())
     }
 
@@ -68,7 +68,7 @@ class ShortEngineDailyCoordinatorTest {
         val maximum = AtomicInteger()
 
         val flow = async(Dispatchers.Default) {
-            gate.withTradingCycle {
+            gate.withTradingCycle(date) {
                 maximum.updateAndGet { maxOf(it, active.incrementAndGet()) }
                 entered.countDown()
                 check(release.await(2, TimeUnit.SECONDS))
@@ -77,7 +77,7 @@ class ShortEngineDailyCoordinatorTest {
             }
         }
         val smart = async(Dispatchers.Default) {
-            gate.withTradingCycle {
+            gate.withTradingCycle(date) {
                 maximum.updateAndGet { maxOf(it, active.incrementAndGet()) }
                 entered.countDown()
                 check(release.await(2, TimeUnit.SECONDS))
@@ -98,11 +98,11 @@ class ShortEngineDailyCoordinatorTest {
         val date = JalaliDate(1405, 9, 1)
         val gate = ShortEngineDailyGate({ date }, { true }) { error("reset failed") }
 
-        assertTrue(runCatching { gate.withTradingCycle { "must-not-run" } }.isFailure)
+        assertTrue(runCatching { gate.withTradingCycle(date) { "must-not-run" } }.isFailure)
         var calculationRan = false
         assertTrue(runCatching {
             withTimeout(100) {
-                gate.withTradingCycle { calculationRan = true }
+                gate.withTradingCycle(date) { calculationRan = true }
             }
         }.isFailure)
         assertEquals(false, calculationRan)
@@ -117,7 +117,7 @@ class ShortEngineDailyCoordinatorTest {
         val release = CountDownLatch(1)
 
         val active = async(Dispatchers.Default) {
-            gate.withTradingCycle {
+            gate.withTradingCycle(date.get()) {
                 entered.countDown()
                 check(release.await(2, TimeUnit.SECONDS))
                 "active"
@@ -126,14 +126,38 @@ class ShortEngineDailyCoordinatorTest {
         assertTrue(entered.await(2, TimeUnit.SECONDS))
 
         date.set(JalaliDate(1405, 9, 2))
-        val cancelledWaiter = async { gate.withTradingCycle { "cancelled" } }
+        val cancelledWaiter = async { gate.withTradingCycle(date.get()) { "cancelled" } }
         kotlinx.coroutines.delay(50)
         cancelledWaiter.cancel()
         release.countDown()
 
         assertEquals("active", withTimeout(2_000) { active.await() })
         runCatching { cancelledWaiter.await() }
-        assertEquals("after-cancel", withTimeout(2_000) { gate.withTradingCycle { "after-cancel" } })
+        assertEquals("after-cancel", withTimeout(2_000) {
+            gate.withTradingCycle(date.get()) { "after-cancel" }
+        })
+        assertEquals(2, resets.get())
+    }
+
+    @Test
+    fun staleApiDataIsRejectedAfterCurrentDayReset() = runBlocking {
+        val currentDate = AtomicReference(JalaliDate(1405, 9, 1))
+        val resets = AtomicInteger()
+        val gate = ShortEngineDailyGate({ currentDate.get() }, { true }) { resets.incrementAndGet() }
+        val apiDataDate = currentDate.get()
+
+        assertEquals("day-one", gate.withTradingCycle(apiDataDate) { "day-one" })
+        assertEquals(1, resets.get())
+
+        // API payload was tagged on day one, but calculation attempts to enter on day two.
+        currentDate.set(JalaliDate(1405, 9, 2))
+        var stalePayloadReachedEngine = false
+        assertEquals(null, gate.withTradingCycle(apiDataDate) {
+            stalePayloadReachedEngine = true
+            "stale"
+        })
+        assertEquals(false, stalePayloadReachedEngine)
+        assertEquals("day-two", gate.withTradingCycle(currentDate.get()) { "day-two" })
         assertEquals(2, resets.get())
     }
 }

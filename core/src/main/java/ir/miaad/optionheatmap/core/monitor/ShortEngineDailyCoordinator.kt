@@ -28,32 +28,40 @@ internal class ShortEngineDailyGate(
     /**
      * Acquires a lease only for the synchronous calculation block. The matching Short and Mid
      * calculations must remain in this one block so a daily reset cannot split the pair.
+     * dataDate is captured in Tehran immediately before the API requests are issued.
      */
-    suspend fun <T> withTradingCycle(block: () -> T): T? {
+    suspend fun <T> withTradingCycle(dataDate: JalaliDate, block: () -> T): T? {
         while (true) {
             val date = currentDate()
             if (!isTradingDay(date)) return null
             ensureReset(date)
 
-            val admitted = stateMutex.withLock {
-                if (resetting) {
-                    false
-                } else {
-                    if (activeCycles == 0) drained = CompletableDeferred()
-                    activeCycles++
-                    true
+            val admission = stateMutex.withLock {
+                when {
+                    resetting -> Admission.WAIT
+                    currentDate() != date -> Admission.RETRY
+                    dataDate != date -> Admission.REJECT_STALE
+                    activeDate != date -> Admission.RETRY
+                    else -> {
+                        if (activeCycles == 0) drained = CompletableDeferred()
+                        activeCycles++
+                        Admission.ADMITTED
+                    }
                 }
             }
 
-            if (!admitted) {
-                val opened = stateMutex.withLock { gateOpened }
-                opened.await()
-                continue
+            when (admission) {
+                Admission.WAIT -> {
+                    val opened = stateMutex.withLock { gateOpened }
+                    opened.await()
+                    continue
+                }
+                Admission.RETRY -> continue
+                Admission.REJECT_STALE -> return null
+                Admission.ADMITTED -> Unit
             }
 
             try {
-                val calculationDate = currentDate()
-                if (calculationDate != date || !isTradingDay(calculationDate)) return null
                 return block()
             } finally {
                 stateMutex.withLock {
@@ -92,6 +100,8 @@ internal class ShortEngineDailyGate(
         }
     }
 
+    private enum class Admission { WAIT, RETRY, REJECT_STALE, ADMITTED }
+
     private companion object {
         fun completedSignal() = CompletableDeferred<Unit>().also { it.complete(Unit) }
     }
@@ -110,5 +120,6 @@ object ShortEngineDailyCoordinator {
         }
     )
 
-    suspend fun <T> withTradingCycle(block: () -> T): T? = gate.withTradingCycle(block)
+    suspend fun <T> withTradingCycle(dataDate: JalaliDate, block: () -> T): T? =
+        gate.withTradingCycle(dataDate, block)
 }

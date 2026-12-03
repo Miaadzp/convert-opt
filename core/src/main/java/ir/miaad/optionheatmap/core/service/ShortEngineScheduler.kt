@@ -1,5 +1,11 @@
 package ir.miaad.optionheatmap.core.service
 
+import ir.miaad.optionheatmap.core.archive.ArchiveEngineType
+import ir.miaad.optionheatmap.core.archive.EngineObservation
+import ir.miaad.optionheatmap.core.archive.ArchiveOutboxQueue
+import ir.miaad.optionheatmap.core.archive.ArchiveOutboxQueues
+import ir.miaad.optionheatmap.core.archive.ArchiveSymbolSnapshot
+import ir.miaad.optionheatmap.core.archive.ArchiveTimePolicy
 import ir.miaad.optionheatmap.core.data.InstrumentRepository
 import ir.miaad.optionheatmap.core.data.WatchlistItem
 import ir.miaad.optionheatmap.core.data.WatchlistRepository
@@ -52,7 +58,8 @@ class ShortEngineScheduler(
         DiagnosticLog.e("OH-ShortEngines", message, error)
     },
     private val midEngineCoordinator: MidEngineCoordinator = MidEngineCoordinator(errorLogger = errorLogger),
-    private val isTradingDayProvider: () -> Boolean = { WorkCalendarRepository.isTradingDay() }
+    private val isTradingDayProvider: () -> Boolean = { WorkCalendarRepository.isTradingDay() },
+    private val archiveOutboxQueues: ArchiveOutboxQueues? = null
 ) {
     private val flowMidRefreshSeconds = MutableStateFlow(60)
     private val smartMoneyMidRefreshSeconds = MutableStateFlow(60)
@@ -179,10 +186,14 @@ class ShortEngineScheduler(
         }
 
         // Coordinator validates this API batch against Tehran's current date after daily reset.
-        ShortEngineDailyCoordinator.withTradingCycle(requestDate) {
+        val results = ShortEngineDailyCoordinator.withTradingCycle(requestDate) {
             val timestamp = System.currentTimeMillis()
             val shortResult = flowEngine.process(item.symbol, item.insCode, best, price, timestamp)
-            midEngineCoordinator.onFlowShortResult(shortResult, flowMidRefreshSeconds.value)
+            val midResult = midEngineCoordinator.onFlowShortResult(shortResult, flowMidRefreshSeconds.value)
+            shortResult to midResult
+        }
+        if (results != null) {
+            enqueueFlowObservations(item, results.first, results.second)
         }
     }
 
@@ -201,12 +212,128 @@ class ShortEngineScheduler(
         }
 
         // Coordinator validates this API batch against Tehran's current date after daily reset.
-        ShortEngineDailyCoordinator.withTradingCycle(requestDate) {
+        val results = ShortEngineDailyCoordinator.withTradingCycle(requestDate) {
             val timestamp = System.currentTimeMillis()
             val shortResult = smartMoneyEngine.process(
                 item.symbol, item.insCode, best, price, client, timestamp
             )
-            midEngineCoordinator.onSmartMoneyShortResult(shortResult, smartMoneyMidRefreshSeconds.value)
+            val midResult = midEngineCoordinator.onSmartMoneyShortResult(
+                shortResult, smartMoneyMidRefreshSeconds.value
+            )
+            shortResult to midResult
+        }
+        if (results != null) {
+            enqueueSmartMoneyObservations(item, results.first, results.second)
+        }
+    }
+
+    private suspend fun enqueueFlowObservations(
+        item: WatchlistItem,
+        shortResult: ir.miaad.optionheatmap.core.monitor.FlowEngineResult,
+        midResult: ir.miaad.optionheatmap.core.monitor.FlowMidResult
+    ) {
+        val queues = archiveOutboxQueues ?: return
+        val position = ArchiveTimePolicy.positionAt(shortResult.timestampMs) ?: return
+        val snapshot = ArchiveSymbolSnapshot(
+            day = position.day,
+            insCode = shortResult.insCode,
+            symbol = shortResult.symbol,
+            fullName = item.fullName,
+            orderIndex = watchlistProvider().indexOfFirst { it.insCode == item.insCode }.takeIf { it >= 0 }
+        )
+        enqueueObservation(
+            queues.flowShort,
+            EngineObservation.create(
+                engineType = ArchiveEngineType.FLOW_SHORT,
+                timestampMs = shortResult.timestampMs,
+                score = shortResult.metrics.score,
+                bias = shortResult.metrics.bias,
+                price = shortResult.price,
+                symbol = shortResult.symbol,
+                insCode = shortResult.insCode
+            ),
+            snapshot
+        )
+        enqueueObservation(
+            queues.flowMid,
+            EngineObservation.create(
+                engineType = ArchiveEngineType.FLOW_MID,
+                timestampMs = midResult.timestampMs,
+                score = midResult.metrics.score,
+                bias = midResult.metrics.bias,
+                price = midResult.price,
+                symbol = midResult.symbol,
+                insCode = midResult.insCode
+            ),
+            snapshot
+        )
+    }
+
+    private suspend fun enqueueSmartMoneyObservations(
+        item: WatchlistItem,
+        shortResult: ir.miaad.optionheatmap.core.monitor.SmartMoneyEngineResult,
+        midResult: ir.miaad.optionheatmap.core.monitor.SmartMoneyMidResult
+    ) {
+        val queues = archiveOutboxQueues ?: return
+        val position = ArchiveTimePolicy.positionAt(shortResult.timestampMs) ?: return
+        val snapshot = ArchiveSymbolSnapshot(
+            day = position.day,
+            insCode = shortResult.insCode,
+            symbol = shortResult.symbol,
+            fullName = item.fullName,
+            orderIndex = watchlistProvider().indexOfFirst { it.insCode == item.insCode }.takeIf { it >= 0 }
+        )
+        enqueueObservation(
+            queues.smartMoneyShort,
+            EngineObservation.create(
+                engineType = ArchiveEngineType.SMART_MONEY_SHORT,
+                timestampMs = shortResult.timestampMs,
+                score = shortResult.metrics.score,
+                bias = shortResult.metrics.bias,
+                price = shortResult.price,
+                symbol = shortResult.symbol,
+                insCode = shortResult.insCode
+            ),
+            snapshot
+        )
+        enqueueObservation(
+            queues.smartMoneyMid,
+            EngineObservation.create(
+                engineType = ArchiveEngineType.SMART_MONEY_MID,
+                timestampMs = midResult.timestampMs,
+                score = midResult.metrics.score,
+                bias = midResult.metrics.bias,
+                price = midResult.price,
+                symbol = midResult.symbol,
+                insCode = midResult.insCode
+            ),
+            snapshot
+        )
+    }
+
+    private suspend fun enqueueObservation(
+        queue: ArchiveOutboxQueue,
+        observation: EngineObservation,
+        snapshot: ArchiveSymbolSnapshot
+    ) {
+        try {
+            when (val result = queue.enqueue(observation, snapshot)) {
+                ir.miaad.optionheatmap.core.archive.ArchiveEnqueueResult.ENQUEUED,
+                ir.miaad.optionheatmap.core.archive.ArchiveEnqueueResult.ALREADY_QUEUED,
+                ir.miaad.optionheatmap.core.archive.ArchiveEnqueueResult.ALREADY_COMMITTED -> Unit
+                else -> DiagnosticLog.w(
+                    "OH-ArchiveOutbox",
+                    "Observation enqueue rejected engine=${observation.engineType} status=$result"
+                )
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            DiagnosticLog.e(
+                "OH-ArchiveOutbox",
+                "Observation enqueue failed engine=${observation.engineType} id=${observation.observationId}",
+                error
+            )
         }
     }
 

@@ -15,6 +15,10 @@ import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import ir.miaad.optionheatmap.core.alerts.AlertCenter
+import ir.miaad.optionheatmap.core.archive.ArchiveDatabase
+import ir.miaad.optionheatmap.core.archive.ArchiveOutboxDrainWorker
+import ir.miaad.optionheatmap.core.archive.ArchiveOutboxQueues
+import ir.miaad.optionheatmap.core.archive.ArchiveStorage
 import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
 import ir.miaad.optionheatmap.core.calendar.WorkCalendarRepository
 import ir.miaad.optionheatmap.core.monitor.MonitorDataStore
@@ -54,7 +58,14 @@ class DataSyncService : Service() {
     @Volatile private var androidTimeoutReached = false
     private var notificationCommandRevision = -1L
     private val timeoutFinalizerScope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
-    private val shortEngineScheduler = ShortEngineScheduler()
+    private val archiveOutboxQueues by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        ArchiveOutboxQueues(ArchiveStorage(ArchiveDatabase.getInstance(this)))
+    }
+    private val archiveOutboxDrainWorker by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        ArchiveOutboxDrainWorker(archiveOutboxQueues)
+    }
+    private var archiveOutboxDrainJob: Job? = null
+    private val shortEngineScheduler = ShortEngineScheduler(archiveOutboxQueues = archiveOutboxQueues)
 
     private data class StopRequest(
         val reason: String,
@@ -203,6 +214,9 @@ class DataSyncService : Service() {
 
     private fun startPolling() {
         shortEngineScheduler.start(serviceScope)
+        if (archiveOutboxDrainJob?.isActive != true) {
+            archiveOutboxDrainJob = archiveOutboxDrainWorker.start(serviceScope)
+        }
         if (monitoringWatcherJob?.isActive != true) {
             monitoringWatcherJob = serviceScope.launch {
                 SettingsRepository.settings.map { it.monitoringRequested }.distinctUntilChanged().collect { enabled ->
@@ -491,6 +505,8 @@ class DataSyncService : Service() {
         monitoringWatcherJob?.cancel()
         monitoringWatcherJob = null
         shortEngineScheduler.stop()
+        archiveOutboxDrainJob?.cancel()
+        archiveOutboxDrainJob = null
         // The SettingsRepository transaction below owns retry-state clearing and
         // checks the latest user command. Controller shutdown itself does not erase it.
         ConnectionRecoveryController.stop(clearPersistedState = false)
@@ -616,6 +632,9 @@ class DataSyncService : Service() {
                 cleanupJob = null
                 runCatching { shortEngineScheduler.stop() }
                     .onFailure { DiagnosticLog.e("OH-DataSync", "Could not stop scheduler on timeout", it) }
+                runCatching { archiveOutboxDrainJob?.cancel() }
+                    .onFailure { DiagnosticLog.e("OH-DataSync", "Could not stop archive drain on timeout", it) }
+                archiveOutboxDrainJob = null
                 runCatching { ConnectionRecoveryController.stopImmediately() }
                     .onFailure { DiagnosticLog.e("OH-DataSync", "Could not stop recovery controller on timeout", it) }
 
@@ -652,6 +671,8 @@ class DataSyncService : Service() {
         pollingJob?.cancel()
         monitoringWatcherJob?.cancel()
         shortEngineScheduler.stop()
+        archiveOutboxDrainJob?.cancel()
+        archiveOutboxDrainJob = null
         ConnectionRecoveryController.stopImmediately()
         stopForeground(STOP_FOREGROUND_REMOVE)
         getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)

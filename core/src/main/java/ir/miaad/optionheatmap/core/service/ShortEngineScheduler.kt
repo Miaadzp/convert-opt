@@ -51,7 +51,8 @@ class ShortEngineScheduler(
     private val errorLogger: (String, Exception) -> Unit = { message, error ->
         DiagnosticLog.e("OH-ShortEngines", message, error)
     },
-    private val midEngineCoordinator: MidEngineCoordinator = MidEngineCoordinator(errorLogger = errorLogger)
+    private val midEngineCoordinator: MidEngineCoordinator = MidEngineCoordinator(errorLogger = errorLogger),
+    private val isTradingDayProvider: () -> Boolean = { WorkCalendarRepository.isTradingDay() }
 ) {
     private val flowMidRefreshSeconds = MutableStateFlow(60)
     private val smartMoneyMidRefreshSeconds = MutableStateFlow(60)
@@ -116,7 +117,7 @@ class ShortEngineScheduler(
         while (kotlin.coroutines.coroutineContext.isActive) {
             val cycleStartedAtNanos = System.nanoTime()
             try {
-                if (WorkCalendarRepository.isTradingDay()) {
+                if (isTradingDayProvider()) {
                     runWorkerPool(watchlistProvider(), engineName, processItem)
                 }
             } catch (cancelled: CancellationException) {

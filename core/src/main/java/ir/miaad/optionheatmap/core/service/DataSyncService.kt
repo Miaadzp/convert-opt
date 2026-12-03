@@ -15,6 +15,7 @@ import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import ir.miaad.optionheatmap.core.alerts.AlertCenter
+import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
 import ir.miaad.optionheatmap.core.calendar.WorkCalendarRepository
 import ir.miaad.optionheatmap.core.monitor.MonitorDataStore
 import ir.miaad.optionheatmap.core.network.ConnectionRecoveryController

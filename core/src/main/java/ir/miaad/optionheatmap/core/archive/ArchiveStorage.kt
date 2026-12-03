@@ -381,6 +381,15 @@ class ArchiveStorage(
         )
     }
 
+    private fun ArchiveDayEntity.toDayKey(): ArchiveDayKey {
+        val parts = dayKey.split("/")
+        require(parts.size == 3) { "Invalid Jalali archive day key: $dayKey" }
+        return ArchiveDayKey(
+            jalaliDate = JalaliDate(parts[0].toInt(), parts[1].toInt(), parts[2].toInt()),
+            gregorianEpochDay = gregorianEpochDay
+        )
+    }
+
     private fun ArchiveOutboxEntity.toReceipt() = ArchiveObservationReceiptEntity(
         observationId = observationId,
         dayKey = dayKey,

@@ -3,6 +3,7 @@ package ir.miaad.optionheatmap.core.monitor
 import ir.miaad.optionheatmap.core.calendar.JalaliDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -97,13 +98,42 @@ class ShortEngineDailyCoordinatorTest {
         val date = JalaliDate(1405, 9, 1)
         val gate = ShortEngineDailyGate({ date }, { true }) { error("reset failed") }
 
-        runCatching { gate.withTradingCycle { "must-not-run" } }
+        assertTrue(runCatching { gate.withTradingCycle { "must-not-run" } }.isFailure)
         var calculationRan = false
-        runCatching {
+        assertTrue(runCatching {
             withTimeout(100) {
                 gate.withTradingCycle { calculationRan = true }
             }
-        }
+        }.isFailure)
         assertEquals(false, calculationRan)
+    }
+
+    @Test
+    fun cancellationDuringDrainStillCompletesResetAndReopensGate() = runBlocking {
+        val date = AtomicReference(JalaliDate(1405, 9, 1))
+        val resets = AtomicInteger()
+        val gate = ShortEngineDailyGate({ date.get() }, { true }) { resets.incrementAndGet() }
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+
+        val active = async(Dispatchers.Default) {
+            gate.withTradingCycle {
+                entered.countDown()
+                check(release.await(2, TimeUnit.SECONDS))
+                "active"
+            }
+        }
+        assertTrue(entered.await(2, TimeUnit.SECONDS))
+
+        date.set(JalaliDate(1405, 9, 2))
+        val cancelledWaiter = async { gate.withTradingCycle { "cancelled" } }
+        kotlinx.coroutines.delay(50)
+        cancelledWaiter.cancel()
+        release.countDown()
+
+        assertEquals("active", withTimeout(2_000) { active.await() })
+        runCatching { cancelledWaiter.await() }
+        assertEquals("after-cancel", withTimeout(2_000) { gate.withTradingCycle { "after-cancel" } })
+        assertEquals(2, resets.get())
     }
 }

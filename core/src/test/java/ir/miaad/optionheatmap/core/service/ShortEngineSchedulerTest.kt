@@ -27,6 +27,7 @@ class ShortEngineSchedulerTest {
             WatchlistItem(index.toString(), "SYM$index", "نماد $index")
         }
         val scheduler = ShortEngineScheduler(
+            isTradingDayProvider = { true },
             settingsFlowProvider = { MutableStateFlow(AppSettings(flowRefreshSeconds = 1, smartRefreshSeconds = 120)) },
             watchlistProvider = { items },
             flowCycleOverride = {
@@ -53,6 +54,7 @@ class ShortEngineSchedulerTest {
     fun nextCycleStartsImmediatelyWhenProcessingExceedsTargetInterval() = runBlocking {
         val starts = CopyOnWriteArrayList<Long>()
         val scheduler = ShortEngineScheduler(
+            isTradingDayProvider = { true },
             settingsFlowProvider = { MutableStateFlow(AppSettings(flowRefreshSeconds = 1, smartRefreshSeconds = 120)) },
             watchlistProvider = { listOf(item) },
             flowCycleOverride = {
@@ -80,6 +82,7 @@ class ShortEngineSchedulerTest {
         val maximumActive = AtomicInteger()
         val calls = AtomicInteger()
         val scheduler = ShortEngineScheduler(
+            isTradingDayProvider = { true },
             settingsFlowProvider = { MutableStateFlow(AppSettings(flowRefreshSeconds = 1, smartRefreshSeconds = 120)) },
             watchlistProvider = { listOf(item) },
             flowCycleOverride = {
@@ -108,6 +111,7 @@ class ShortEngineSchedulerTest {
         val flowCalls = AtomicInteger()
         val smartCalls = AtomicInteger()
         val scheduler = ShortEngineScheduler(
+            isTradingDayProvider = { true },
             settingsFlowProvider = { settings },
             watchlistProvider = { listOf(item) },
             flowCycleOverride = {
@@ -143,6 +147,7 @@ class ShortEngineSchedulerTest {
         val activeWorkers = AtomicInteger()
         val maximumWorkers = AtomicInteger()
         val scheduler = ShortEngineScheduler(
+            isTradingDayProvider = { true },
             settingsFlowProvider = { MutableStateFlow(AppSettings(flowRefreshSeconds = 120, smartRefreshSeconds = 120)) },
             watchlistProvider = { items },
             flowCycleOverride = { symbol ->
@@ -188,6 +193,7 @@ class ShortEngineSchedulerTest {
         val flowCalls = AtomicInteger()
         val smartCalls = AtomicInteger()
         val scheduler = ShortEngineScheduler(
+            isTradingDayProvider = { true },
             settingsFlowProvider = { settings },
             watchlistProvider = { listOf(item) },
             flowCycleOverride = { flowCalls.incrementAndGet() },
@@ -220,6 +226,7 @@ class ShortEngineSchedulerTest {
         val settings = MutableStateFlow(AppSettings(flowRefreshSeconds = 120, smartRefreshSeconds = 120, monitoringEnabled = true))
         val flowCalls = AtomicInteger()
         val scheduler = ShortEngineScheduler(
+            isTradingDayProvider = { true },
             settingsFlowProvider = { settings },
             watchlistProvider = { listOf(item) },
             flowCycleOverride = { flowCalls.incrementAndGet() },

@@ -98,6 +98,10 @@ object MonitorDataStore {
 
     suspend fun refreshAll() {
         refreshMutex.withLock {
+            if (!WorkCalendarRepository.isTradingDay()) {
+                DiagnosticLog.i(TAG, "REFRESH_SKIPPED reason=non_trading_day")
+                return@withLock
+            }
             synchronizeWatchlistLocked()
             if (!SettingsRepository.settings.first().monitoringEnabled) {
                 DiagnosticLog.i(TAG, "REFRESH_SKIPPED reason=master_monitor_off")

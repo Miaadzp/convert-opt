@@ -58,7 +58,12 @@ class FlowMidEngine {
     private val mutableResults=MutableStateFlow<Map<String,FlowMidResult>>(emptyMap())
     val results:StateFlow<Map<String,FlowMidResult>> = mutableResults.asStateFlow()
 
-    @Synchronized fun process(source:FlowEngineResult,refreshSeconds:Int):FlowMidResult {
+    @Synchronized internal fun resetDailyState() {
+        states.clear()
+        mutableResults.value = emptyMap()
+    }
+
+    @Synchronized internal fun process(source:FlowEngineResult,refreshSeconds:Int):FlowMidResult {
         require(refreshSeconds in 30..300)
         val state=states.getOrPut(source.insCode){State()}
         state.history.push(FlowMidSample(source.timestampMs,source.metrics.ofiN,source.metrics.voi,source.price,source.metrics.traded),source.timestampMs,refreshSeconds)
@@ -98,7 +103,12 @@ class SmartMoneyMidEngine {
     private val mutableResults=MutableStateFlow<Map<String,SmartMoneyMidResult>>(emptyMap())
     val results:StateFlow<Map<String,SmartMoneyMidResult>> = mutableResults.asStateFlow()
 
-    @Synchronized fun process(source:SmartMoneyEngineResult,refreshSeconds:Int):SmartMoneyMidResult {
+    @Synchronized internal fun resetDailyState() {
+        states.clear()
+        mutableResults.value = emptyMap()
+    }
+
+    @Synchronized internal fun process(source:SmartMoneyEngineResult,refreshSeconds:Int):SmartMoneyMidResult {
         require(refreshSeconds in 30..300)
         val state=states.getOrPut(source.insCode){State()}
         state.history.push(SmartMidSample(source.timestampMs,source.metrics.indNet,source.metrics.legNet,source.metrics.power,source.metrics.voi,source.price),source.timestampMs,refreshSeconds)

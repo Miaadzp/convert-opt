@@ -35,7 +35,13 @@ class FlowEngine {
     val results: StateFlow<Map<String, FlowEngineResult>> = mutableResults.asStateFlow()
 
     @Synchronized
-    fun process(symbol: String, insCode: String, source: BestLimitsResult, info: PriceInfo, timestampMs: Long): FlowEngineResult {
+    internal fun resetDailyState() {
+        states.clear()
+        mutableResults.value = emptyMap()
+    }
+
+    @Synchronized
+    internal fun process(symbol: String, insCode: String, source: BestLimitsResult, info: PriceInfo, timestampMs: Long): FlowEngineResult {
         val state = states.getOrPut(insCode) { State() }
         val book = source.toBook()
         val previous = state.previousBook

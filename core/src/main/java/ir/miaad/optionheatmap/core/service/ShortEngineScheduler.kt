@@ -3,6 +3,8 @@ package ir.miaad.optionheatmap.core.service
 import ir.miaad.optionheatmap.core.data.InstrumentRepository
 import ir.miaad.optionheatmap.core.data.WatchlistItem
 import ir.miaad.optionheatmap.core.data.WatchlistRepository
+import ir.miaad.optionheatmap.core.calendar.WorkCalendarRepository
+import ir.miaad.optionheatmap.core.monitor.ShortEngineDailyCoordinator
 import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
 import ir.miaad.optionheatmap.core.monitor.FlowEngine
 import ir.miaad.optionheatmap.core.monitor.MidEngineCoordinator
@@ -114,7 +116,9 @@ class ShortEngineScheduler(
         while (kotlin.coroutines.coroutineContext.isActive) {
             val cycleStartedAtNanos = System.nanoTime()
             try {
-                runWorkerPool(watchlistProvider(), engineName, processItem)
+                if (WorkCalendarRepository.isTradingDay()) {
+                    runWorkerPool(watchlistProvider(), engineName, processItem)
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -160,48 +164,38 @@ class ShortEngineScheduler(
     }
 
     private suspend fun processFlow(item: WatchlistItem) {
-        ConnectionRecoveryController.awaitRequestPermission()
-        return supervisorScope {
-        // Independent endpoints start concurrently. A failed endpoint must not cancel the other request.
-        val bestRequest = async {
-            repository.fetchBestLimits(item.insCode)
-        }
-        val priceRequest = async {
-            repository.fetchPriceInfo(item.insCode)
-        }
-        val shortResult = flowEngine.process(
-            item.symbol,
-            item.insCode,
-            bestRequest.await(),
-            priceRequest.await(),
-            System.currentTimeMillis()
-        )
-        midEngineCoordinator.onFlowShortResult(shortResult, flowMidRefreshSeconds.value)
+        ShortEngineDailyCoordinator.withTradingCycle {
+            ConnectionRecoveryController.awaitRequestPermission()
+            supervisorScope {
+                val bestRequest = async { repository.fetchBestLimits(item.insCode) }
+                val priceRequest = async { repository.fetchPriceInfo(item.insCode) }
+                val best = bestRequest.await()
+                val price = priceRequest.await()
+                check(WorkCalendarRepository.isTradingDay()) { "Trading day changed during Flow data collection" }
+                val shortResult = flowEngine.process(
+                    item.symbol, item.insCode, best, price, System.currentTimeMillis()
+                )
+                midEngineCoordinator.onFlowShortResult(shortResult, flowMidRefreshSeconds.value)
+            }
         }
     }
 
     private suspend fun processSmart(item: WatchlistItem) {
-        ConnectionRecoveryController.awaitRequestPermission()
-        return supervisorScope {
-        // ClientType failure skips only this symbol's Smart Money cycle and leaves sibling requests isolated.
-        val bestRequest = async {
-            repository.fetchBestLimits(item.insCode)
-        }
-        val priceRequest = async {
-            repository.fetchPriceInfo(item.insCode)
-        }
-        val clientRequest = async {
-            repository.fetchClientType(item.insCode)
-        }
-        val shortResult = smartMoneyEngine.process(
-            item.symbol,
-            item.insCode,
-            bestRequest.await(),
-            priceRequest.await(),
-            clientRequest.await(),
-            System.currentTimeMillis()
-        )
-        midEngineCoordinator.onSmartMoneyShortResult(shortResult, smartMoneyMidRefreshSeconds.value)
+        ShortEngineDailyCoordinator.withTradingCycle {
+            ConnectionRecoveryController.awaitRequestPermission()
+            supervisorScope {
+                val bestRequest = async { repository.fetchBestLimits(item.insCode) }
+                val priceRequest = async { repository.fetchPriceInfo(item.insCode) }
+                val clientRequest = async { repository.fetchClientType(item.insCode) }
+                val best = bestRequest.await()
+                val price = priceRequest.await()
+                val client = clientRequest.await()
+                check(WorkCalendarRepository.isTradingDay()) { "Trading day changed during Smart Money data collection" }
+                val shortResult = smartMoneyEngine.process(
+                    item.symbol, item.insCode, best, price, client, System.currentTimeMillis()
+                )
+                midEngineCoordinator.onSmartMoneyShortResult(shortResult, smartMoneyMidRefreshSeconds.value)
+            }
         }
     }
 

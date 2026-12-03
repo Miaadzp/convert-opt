@@ -15,7 +15,13 @@ class SmartMoneyEngine {
     val results: StateFlow<Map<String, SmartMoneyEngineResult>> = mutableResults.asStateFlow()
 
     @Synchronized
-    fun process(
+    internal fun resetDailyState() {
+        states.clear()
+        mutableResults.value = emptyMap()
+    }
+
+    @Synchronized
+    internal fun process(
         symbol: String,
         insCode: String,
         source: BestLimitsResult,

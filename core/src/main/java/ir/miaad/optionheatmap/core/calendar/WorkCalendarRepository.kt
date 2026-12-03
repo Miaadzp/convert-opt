@@ -110,6 +110,16 @@ object WorkCalendarRepository {
         return state.value.manualOverrides[date.key()] ?: isOfficialHoliday(date)
     }
 
+    /** True only when this Tehran-local Jalali year has a valid loaded holiday calendar. */
+    fun isTradingDay(date: JalaliDate = currentJalaliDate()): Boolean {
+        if (isWeekend(date)) return false
+        val current = state.value
+        val hasValidYear = current.officialHolidays.any { it.startsWith("${date.year}/") }
+        if (!hasValidYear) return false
+        val holiday = current.manualOverrides[date.key()] ?: current.officialHolidays.contains(date.key())
+        return !holiday
+    }
+
     /** Existing manual choice is removed; otherwise the opposite of the official state is stored. */
     fun toggleManualOverride(date: JalaliDate): Boolean = synchronized(lock) {
         if (isWeekend(date)) return@synchronized false

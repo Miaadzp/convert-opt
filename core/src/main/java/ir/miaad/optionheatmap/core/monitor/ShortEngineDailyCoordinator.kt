@@ -53,8 +53,10 @@ object ShortEngineDailyCoordinator {
             val alreadyReset = stateMutex.withLock { activeDate == date && !resetting }
             if (alreadyReset) return
             val waitForCycles = stateMutex.withLock {
-                resetting = true
-                gateOpened = CompletableDeferred()
+                if (!resetting) {
+                    resetting = true
+                    gateOpened = CompletableDeferred()
+                }
                 if (activeCycles == 0) CompletableDeferred<Unit>().also { it.complete(Unit) }
                 else drained
             }

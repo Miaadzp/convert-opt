@@ -323,7 +323,7 @@ class TsetmcApi {
                         setRequestProperty("Accept", "application/json")
                         setRequestProperty("User-Agent", "Mozilla/5.0 OptionHeatmap Android")
                     }
-                    val cancellationHandle = continuation.invokeOnCancellation {
+                    continuation.invokeOnCancellation {
                         // This connection belongs only to this request; never disconnect shared requests.
                         runCatching { connection.disconnect() }
                         DiagnosticLog.i(TAG, "HTTP_CANCEL url=$url")
@@ -388,7 +388,6 @@ class TsetmcApi {
                             continuation.resumeWithException(error)
                         }
                     } finally {
-                        cancellationHandle.dispose()
                         connection.disconnect()
                     }
                 }

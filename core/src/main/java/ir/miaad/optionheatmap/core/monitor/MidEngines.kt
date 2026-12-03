@@ -134,16 +134,15 @@ class SmartMoneyMidEngine {
     }
 }
 
-/** Keeps each mid-engine failure local to that engine. */
+/** Mid-engine failures propagate to the scheduler so diagnostics run after the cycle lease closes. */
 class MidEngineCoordinator(
     private val flowMidEngine:FlowMidEngine=ShortEngineRegistry.flowMid,
     private val smartMoneyMidEngine:SmartMoneyMidEngine=ShortEngineRegistry.smartMoneyMid,
-    private val errorLogger:(String,Exception)->Unit={_,_->}
+    @Suppress("UNUSED_PARAMETER") errorLogger:(String,Exception)->Unit={_,_->}
 ) {
-    fun onFlowShortResult(source:FlowEngineResult,refreshSeconds:Int):FlowMidResult?=try{
+    fun onFlowShortResult(source:FlowEngineResult,refreshSeconds:Int):FlowMidResult =
         flowMidEngine.process(source,refreshSeconds)
-    }catch(error:Exception){errorLogger("FLOW_MID_FAILED symbol=${source.symbol} insCode=${source.insCode}",error);null}
-    fun onSmartMoneyShortResult(source:SmartMoneyEngineResult,refreshSeconds:Int):SmartMoneyMidResult?=try{
+
+    fun onSmartMoneyShortResult(source:SmartMoneyEngineResult,refreshSeconds:Int):SmartMoneyMidResult =
         smartMoneyMidEngine.process(source,refreshSeconds)
-    }catch(error:Exception){errorLogger("SMART_MID_FAILED symbol=${source.symbol} insCode=${source.insCode}",error);null}
 }

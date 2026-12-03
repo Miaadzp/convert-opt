@@ -164,38 +164,53 @@ class ShortEngineScheduler(
     }
 
     private suspend fun processFlow(item: WatchlistItem) {
+        // Check before waiting for connection and again immediately before issuing API requests.
+        val initialDate = WorkCalendarRepository.currentJalaliDate()
+        if (!WorkCalendarRepository.isTradingDay(initialDate)) return
+        ConnectionRecoveryController.awaitRequestPermission()
+
+        val requestDate = WorkCalendarRepository.currentJalaliDate()
+        if (requestDate != initialDate || !WorkCalendarRepository.isTradingDay(requestDate)) return
+        val (best, price) = supervisorScope {
+            val bestRequest = async { repository.fetchBestLimits(item.insCode) }
+            val priceRequest = async { repository.fetchPriceInfo(item.insCode) }
+            bestRequest.await() to priceRequest.await()
+        }
+
+        // API and suspension are complete. Reject stale data before entering the synchronous gate.
+        val calculationDate = WorkCalendarRepository.currentJalaliDate()
+        if (calculationDate != requestDate || !WorkCalendarRepository.isTradingDay(calculationDate)) return
+
         ShortEngineDailyCoordinator.withTradingCycle {
-            ConnectionRecoveryController.awaitRequestPermission()
-            supervisorScope {
-                val bestRequest = async { repository.fetchBestLimits(item.insCode) }
-                val priceRequest = async { repository.fetchPriceInfo(item.insCode) }
-                val best = bestRequest.await()
-                val price = priceRequest.await()
-                check(WorkCalendarRepository.isTradingDay()) { "Trading day changed during Flow data collection" }
-                val shortResult = flowEngine.process(
-                    item.symbol, item.insCode, best, price, System.currentTimeMillis()
-                )
-                midEngineCoordinator.onFlowShortResult(shortResult, flowMidRefreshSeconds.value)
-            }
+            val timestamp = System.currentTimeMillis()
+            val shortResult = flowEngine.process(item.symbol, item.insCode, best, price, timestamp)
+            midEngineCoordinator.onFlowShortResult(shortResult, flowMidRefreshSeconds.value)
         }
     }
 
     private suspend fun processSmart(item: WatchlistItem) {
+        val initialDate = WorkCalendarRepository.currentJalaliDate()
+        if (!WorkCalendarRepository.isTradingDay(initialDate)) return
+        ConnectionRecoveryController.awaitRequestPermission()
+
+        val requestDate = WorkCalendarRepository.currentJalaliDate()
+        if (requestDate != initialDate || !WorkCalendarRepository.isTradingDay(requestDate)) return
+        val (best, price, client) = supervisorScope {
+            val bestRequest = async { repository.fetchBestLimits(item.insCode) }
+            val priceRequest = async { repository.fetchPriceInfo(item.insCode) }
+            val clientRequest = async { repository.fetchClientType(item.insCode) }
+            Triple(bestRequest.await(), priceRequest.await(), clientRequest.await())
+        }
+
+        val calculationDate = WorkCalendarRepository.currentJalaliDate()
+        if (calculationDate != requestDate || !WorkCalendarRepository.isTradingDay(calculationDate)) return
+
         ShortEngineDailyCoordinator.withTradingCycle {
-            ConnectionRecoveryController.awaitRequestPermission()
-            supervisorScope {
-                val bestRequest = async { repository.fetchBestLimits(item.insCode) }
-                val priceRequest = async { repository.fetchPriceInfo(item.insCode) }
-                val clientRequest = async { repository.fetchClientType(item.insCode) }
-                val best = bestRequest.await()
-                val price = priceRequest.await()
-                val client = clientRequest.await()
-                check(WorkCalendarRepository.isTradingDay()) { "Trading day changed during Smart Money data collection" }
-                val shortResult = smartMoneyEngine.process(
-                    item.symbol, item.insCode, best, price, client, System.currentTimeMillis()
-                )
-                midEngineCoordinator.onSmartMoneyShortResult(shortResult, smartMoneyMidRefreshSeconds.value)
-            }
+            val timestamp = System.currentTimeMillis()
+            val shortResult = smartMoneyEngine.process(
+                item.symbol, item.insCode, best, price, client, timestamp
+            )
+            midEngineCoordinator.onSmartMoneyShortResult(shortResult, smartMoneyMidRefreshSeconds.value)
         }
     }
 

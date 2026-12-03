@@ -3,41 +3,57 @@ package ir.miaad.optionheatmap.core.monitor
 import ir.miaad.optionheatmap.core.calendar.JalaliDate
 import ir.miaad.optionheatmap.core.calendar.WorkCalendarRepository
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
- * Process-wide reader/writer barrier. Concurrent Flow and Smart Money cycles share read leases;
- * a daily reset closes admission and waits for every Short-to-Mid cycle to finish.
+ * Shared reader barrier for synchronous Short-to-Mid calculations.
+ * Network, connection waits and all other suspending work must happen before acquiring a lease.
  */
-object ShortEngineDailyCoordinator {
+internal class ShortEngineDailyGate(
+    private val currentDate: () -> JalaliDate,
+    private val isTradingDay: (JalaliDate) -> Boolean,
+    private val resetEngines: () -> Unit
+) {
     private val stateMutex = Mutex()
     private val resetMutex = Mutex()
     private var activeCycles = 0
     private var resetting = false
-    private var drained = CompletableDeferred<Unit>().also { it.complete(Unit) }
-    private var gateOpened = CompletableDeferred<Unit>().also { it.complete(Unit) }
+    private var drained = completedSignal()
+    private var gateOpened = completedSignal()
     private var activeDate: JalaliDate? = null
 
-    suspend fun <T> withTradingCycle(block: suspend () -> T): T? {
+    /**
+     * Acquires a lease only for the synchronous calculation block. The matching Short and Mid
+     * calculations must remain in this one block so a daily reset cannot split the pair.
+     */
+    suspend fun <T> withTradingCycle(block: () -> T): T? {
         while (true) {
-            val date = WorkCalendarRepository.currentJalaliDate()
-            if (!WorkCalendarRepository.isTradingDay(date)) return null
+            val date = currentDate()
+            if (!isTradingDay(date)) return null
             ensureReset(date)
+
             val admitted = stateMutex.withLock {
-                if (resetting) false else {
+                if (resetting) {
+                    false
+                } else {
+                    if (activeCycles == 0) drained = CompletableDeferred()
                     activeCycles++
                     true
                 }
             }
+
             if (!admitted) {
                 val opened = stateMutex.withLock { gateOpened }
                 opened.await()
                 continue
             }
+
             try {
-                val currentDate = WorkCalendarRepository.currentJalaliDate()
-                if (currentDate != date || !WorkCalendarRepository.isTradingDay(currentDate)) return null
+                val calculationDate = currentDate()
+                if (calculationDate != date || !isTradingDay(calculationDate)) return null
                 return block()
             } finally {
                 stateMutex.withLock {
@@ -52,31 +68,47 @@ object ShortEngineDailyCoordinator {
         resetMutex.withLock {
             val alreadyReset = stateMutex.withLock { activeDate == date && !resetting }
             if (alreadyReset) return
+
             val waitForCycles = stateMutex.withLock {
                 if (!resetting) {
                     resetting = true
                     gateOpened = CompletableDeferred()
                 }
-                if (activeCycles == 0) CompletableDeferred<Unit>().also { it.complete(Unit) }
-                else drained
+                // 'drained' is replaced on every 0 -> 1 transition and completed only on 1 -> 0.
+                drained
             }
-            waitForCycles.await()
-            try {
-                // All four are the exact process-wide instances exposed by ShortEngineRegistry.
-                ShortEngineRegistry.flow.resetDailyState()
-                ShortEngineRegistry.smartMoney.resetDailyState()
-                ShortEngineRegistry.flowMid.resetDailyState()
-                ShortEngineRegistry.smartMoneyMid.resetDailyState()
+
+            // Once admission is closed, finish the drain/reset/finalization atomically with
+            // respect to cancellation. A genuine reset failure intentionally leaves the gate shut.
+            withContext(NonCancellable) {
+                waitForCycles.await()
+                resetEngines()
                 stateMutex.withLock {
                     activeDate = date
                     resetting = false
-                    drained = CompletableDeferred()
                     gateOpened.complete(Unit)
                 }
-            } catch (error: Throwable) {
-                // Fail closed: no cycle can enter with partially cleared state.
-                throw error
             }
         }
     }
+
+    private companion object {
+        fun completedSignal() = CompletableDeferred<Unit>().also { it.complete(Unit) }
+    }
+}
+
+/** Process-wide gate protecting the four exact singleton engine instances. */
+object ShortEngineDailyCoordinator {
+    private val gate = ShortEngineDailyGate(
+        currentDate = { WorkCalendarRepository.currentJalaliDate() },
+        isTradingDay = { date -> WorkCalendarRepository.isTradingDay(date) },
+        resetEngines = {
+            ShortEngineRegistry.flow.resetDailyState()
+            ShortEngineRegistry.smartMoney.resetDailyState()
+            ShortEngineRegistry.flowMid.resetDailyState()
+            ShortEngineRegistry.smartMoneyMid.resetDailyState()
+        }
+    )
+
+    suspend fun <T> withTradingCycle(block: () -> T): T? = gate.withTradingCycle(block)
 }

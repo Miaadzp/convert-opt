@@ -1,0 +1,109 @@
+package ir.miaad.optionheatmap.core.monitor
+
+import ir.miaad.optionheatmap.core.calendar.JalaliDate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+
+class ShortEngineDailyCoordinatorTest {
+    @Test
+    fun resetWaitsForActiveShortToMidLeaseAndThenOpensGate() = runBlocking {
+        val date = AtomicReference(JalaliDate(1405, 9, 1))
+        val resets = AtomicInteger()
+        val gate = ShortEngineDailyGate({ date.get() }, { true }) { resets.incrementAndGet() }
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+
+        val active = async(Dispatchers.Default) {
+            gate.withTradingCycle {
+                entered.countDown()
+                check(release.await(2, TimeUnit.SECONDS))
+                "old-cycle"
+            }
+        }
+        assertTrue(entered.await(2, TimeUnit.SECONDS))
+
+        date.set(JalaliDate(1405, 9, 2))
+        val next = async { gate.withTradingCycle { "new-cycle" } }
+        kotlinx.coroutines.delay(50)
+        assertEquals("reset must not run while a cycle is active", 0, resets.get())
+
+        release.countDown()
+        assertEquals("old-cycle", withTimeout(2_000) { active.await() })
+        assertEquals("new-cycle", withTimeout(2_000) { next.await() })
+        assertEquals(2, resets.get())
+    }
+
+    @Test
+    fun drainedSignalIsRecreatedForEachConsecutiveCycleBatch() = runBlocking {
+        val date = AtomicReference(JalaliDate(1405, 9, 1))
+        val resets = AtomicInteger()
+        val gate = ShortEngineDailyGate({ date.get() }, { true }) { resets.incrementAndGet() }
+
+        assertEquals(1, gate.withTradingCycle { 1 })
+        assertEquals(1, gate.withTradingCycle { 1 })
+        date.set(JalaliDate(1405, 9, 2))
+        assertEquals(2, gate.withTradingCycle { 2 })
+        date.set(JalaliDate(1405, 9, 3))
+        assertEquals(3, gate.withTradingCycle { 3 })
+        assertEquals(3, resets.get())
+    }
+
+    @Test
+    fun flowAndSmartMoneyLeasesCanRunConcurrently() = runBlocking {
+        val date = JalaliDate(1405, 9, 1)
+        val gate = ShortEngineDailyGate({ date }, { true }) {}
+        val entered = CountDownLatch(2)
+        val release = CountDownLatch(1)
+        val active = AtomicInteger()
+        val maximum = AtomicInteger()
+
+        val flow = async(Dispatchers.Default) {
+            gate.withTradingCycle {
+                maximum.updateAndGet { maxOf(it, active.incrementAndGet()) }
+                entered.countDown()
+                check(release.await(2, TimeUnit.SECONDS))
+                active.decrementAndGet()
+                "flow"
+            }
+        }
+        val smart = async(Dispatchers.Default) {
+            gate.withTradingCycle {
+                maximum.updateAndGet { maxOf(it, active.incrementAndGet()) }
+                entered.countDown()
+                check(release.await(2, TimeUnit.SECONDS))
+                active.decrementAndGet()
+                "smart"
+            }
+        }
+
+        assertTrue(entered.await(2, TimeUnit.SECONDS))
+        assertEquals(2, maximum.get())
+        release.countDown()
+        assertEquals("flow", withTimeout(2_000) { flow.await() })
+        assertEquals("smart", withTimeout(2_000) { smart.await() })
+    }
+
+    @Test
+    fun resetFailureKeepsAdmissionClosed() = runBlocking {
+        val date = JalaliDate(1405, 9, 1)
+        val gate = ShortEngineDailyGate({ date }, { true }) { error("reset failed") }
+
+        runCatching { gate.withTradingCycle { "must-not-run" } }
+        var calculationRan = false
+        runCatching {
+            withTimeout(100) {
+                gate.withTradingCycle { calculationRan = true }
+            }
+        }
+        assertEquals(false, calculationRan)
+    }
+}

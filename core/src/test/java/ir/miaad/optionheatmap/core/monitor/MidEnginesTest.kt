@@ -68,9 +68,14 @@ class MidEnginesTest {
         val sr=short.process("نماد","flow",best,PriceInfo(100.0,100.0,1000.0),1000);val mr=FlowMidEngine().process(sr,60)
         assertEquals(sr.insCode,mr.insCode);assertEquals(sr.timestampMs,mr.timestampMs);assertEquals(1,mr.metrics.samples)
     }
-    @Test fun oneMidEngineFailureDoesNotPreventTheOther(){
-        val errors=mutableListOf<String>();val c=MidEngineCoordinator(errorLogger={m,_->errors+=m})
-        assertNull(c.onFlowShortResult(flow(1000),29));assertNotNull(c.onSmartMoneyShortResult(smart(1000),60))
-        assertEquals(1,errors.size);assertTrue(errors.single().startsWith("FLOW_MID_FAILED"))
+    @Test fun midEngineFailurePropagatesWithoutBlockingTheOther(){
+        val c=MidEngineCoordinator()
+        try {
+            c.onFlowShortResult(flow(1000),29)
+            fail("Invalid refresh interval must be rejected")
+        } catch (_: IllegalArgumentException) {
+            // The scheduler owns failure logging after the daily-gate lease is released.
+        }
+        assertNotNull(c.onSmartMoneyShortResult(smart(1000),60))
     }
 }

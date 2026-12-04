@@ -156,6 +156,13 @@ class ArchiveStorage(
                 }
 
                 val requiredBytes = missing.sumOf { prepared[it].entity.payloadSizeBytes }
+                if (requiredBytes > ArchiveOutboxCapacityPolicy.CAPACITY_BYTES) {
+                    missing.forEach { statuses[it] = ArchiveEnqueueResult.PAYLOAD_EXCEEDS_CAPACITY }
+                    return@withTransaction statuses.map {
+                        it ?: ArchiveEnqueueResult.PAYLOAD_EXCEEDS_CAPACITY
+                    }
+                }
+
                 val usedBytes = dao.sumPendingOutboxBytes()
                 if (usedBytes <= ArchiveOutboxCapacityPolicy.CAPACITY_BYTES - requiredBytes) {
                     // Both members of a pair are inserted in this same transaction.

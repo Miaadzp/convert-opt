@@ -47,6 +47,28 @@ interface ArchiveDao {
 
     @Query(
         """
+        SELECT * FROM archive_symbols
+        WHERE day_key = :dayKey
+        ORDER BY
+            CASE WHEN order_index IS NULL THEN 1 ELSE 0 END,
+            order_index ASC,
+            symbol COLLATE NOCASE ASC,
+            ins_code ASC
+        """
+    )
+    suspend fun getSymbolsForDay(dayKey: String): List<ArchiveSymbolEntity>
+
+    @Query(
+        """
+        SELECT * FROM archive_engine_minutes
+        WHERE day_key = :dayKey
+        ORDER BY ins_code ASC, minute_index ASC, engine_type ASC
+        """
+    )
+    suspend fun getEngineMinutesForDay(dayKey: String): List<ArchiveEngineMinuteEntity>
+
+    @Query(
+        """
         SELECT * FROM archive_engine_minutes
         WHERE day_key = :dayKey
           AND ins_code = :insCode

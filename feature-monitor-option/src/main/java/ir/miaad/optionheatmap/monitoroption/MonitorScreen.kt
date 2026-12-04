@@ -102,6 +102,11 @@ private const val W_SPARK = 1.4f
 @Composable
 fun MonitorScreen(
     rows: List<MonitorRow> = emptyList(),
+    connectionLabel: String = "خاموش",
+    connectionConnected: Boolean = false,
+    marketLabel: String = "تقویم؟",
+    marketOpen: Boolean = false,
+    lastUpdateLabel: String = "—",
     alerts: List<AlertEntry> = emptyList(),
     alertFontSp: Float = 10f,
     animationDurationMs: Int = 1_500,
@@ -116,6 +121,7 @@ fun MonitorScreen(
 ) {
     Column(Modifier.fillMaxSize().background(MonitorColors.Dark)) {
         TopBar(feedbackMasterEnabled, onFeedbackMasterChange, onSettingsClick, onHistoryClick, onWatchlistClick)
+        MarketStatusLine(connectionLabel, connectionConnected, marketLabel, marketOpen, lastUpdateLabel)
         AlertBanner(alerts, alertFontSp, animationDurationMs, timerActive, onClearAllAlerts)
         HeaderRow()
         if (rows.isEmpty()) {
@@ -156,6 +162,31 @@ private fun TopBar(
         TopButton("فهرست هشدارها", onClick = onHistoryClick)
         TopButton("ساختار رصد", onClick = {})
         TopButton("واچ‌لیست", onClick = onWatchlistClick)
+    }
+}
+
+@Composable
+private fun MarketStatusLine(
+    connectionLabel: String,
+    connectionConnected: Boolean,
+    marketLabel: String,
+    marketOpen: Boolean,
+    lastUpdateLabel: String
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 1.dp).height(16.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            Dot(if (connectionConnected) MonitorColors.Up else MonitorColors.TextDim, 5)
+            Text(connectionLabel, color = if (connectionConnected) MonitorColors.Up else MonitorColors.TextDim, fontSize = 9.sp, maxLines = 1)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            Dot(if (marketOpen) MonitorColors.Up else MonitorColors.Accent, 5)
+            Text(marketLabel, color = if (marketOpen) MonitorColors.Up else MonitorColors.Accent, fontSize = 9.sp, maxLines = 1)
+        }
+        Text("↻ $lastUpdateLabel", color = MonitorColors.TextDim, fontSize = 9.sp, maxLines = 1)
     }
 }
 

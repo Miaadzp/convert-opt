@@ -136,17 +136,19 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
     }
     val connectionConnected = connectionStatus.phase == ConnectionRecoveryPhase.CONNECTED ||
         connectionStatus.phase == ConnectionRecoveryPhase.RECOVERED
-    val currentJalaliDate = WorkCalendarRepository.currentJalaliDate()
-    val hasCurrentYearCalendar = calendarState.officialHolidays.any {
-        it.startsWith("${currentJalaliDate.year}/")
+    val (marketLabel, marketOpen) = remember(marketClockTick, calendarState) {
+        val currentJalaliDate = WorkCalendarRepository.currentJalaliDate()
+        val hasCurrentYearCalendar = calendarState.officialHolidays.any {
+            it.startsWith("${currentJalaliDate.year}/")
+        }
+        val label = when {
+            !hasCurrentYearCalendar -> "تقویم؟"
+            !WorkCalendarRepository.isTradingDay(currentJalaliDate) -> "تعطیل"
+            WorkCalendarRepository.isMarketWindowOpen() -> "بازار"
+            else -> "خارج ساعت"
+        }
+        label to (label == "بازار")
     }
-    val marketLabel = when {
-        !hasCurrentYearCalendar -> "تقویم؟"
-        !WorkCalendarRepository.isTradingDay(currentJalaliDate) -> "تعطیل"
-        WorkCalendarRepository.isMarketWindowOpen() -> "بازار"
-        else -> "خارج ساعت"
-    }
-    val marketOpen = marketLabel == "بازار"
 
     LaunchedEffect(appResumed) {
         while (appResumed) {

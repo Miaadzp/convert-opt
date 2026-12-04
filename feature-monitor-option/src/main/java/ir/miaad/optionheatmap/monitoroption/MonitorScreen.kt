@@ -174,19 +174,19 @@ private fun MarketStatusLine(
     lastUpdateLabel: String
 ) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 1.dp).height(24.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 7.dp, vertical = 1.dp).height(16.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            Dot(if (connectionConnected) MonitorColors.Up else MonitorColors.TextDim, 5)
-            Text(connectionLabel, color = if (connectionConnected) MonitorColors.Up else MonitorColors.TextDim, fontSize = 9.sp, maxLines = 1)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            Dot(if (connectionConnected) MonitorColors.Up else MonitorColors.TextDim, 4)
+            Text(connectionLabel, color = if (connectionConnected) MonitorColors.Up else MonitorColors.TextDim, fontSize = 8.sp, maxLines = 1)
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            Dot(if (marketOpen) MonitorColors.Up else MonitorColors.Accent, 5)
-            Text(marketLabel, color = if (marketOpen) MonitorColors.Up else MonitorColors.Accent, fontSize = 9.sp, maxLines = 1)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            Dot(if (marketOpen) MonitorColors.Up else MonitorColors.Accent, 4)
+            Text(marketLabel, color = if (marketOpen) MonitorColors.Up else MonitorColors.Accent, fontSize = 8.sp, maxLines = 1)
         }
-        Text("↻ $lastUpdateLabel", color = MonitorColors.TextDim, fontSize = 9.sp, maxLines = 1)
+        Text("↻ $lastUpdateLabel", color = MonitorColors.TextDim, fontSize = 8.sp, maxLines = 1)
     }
 }
 

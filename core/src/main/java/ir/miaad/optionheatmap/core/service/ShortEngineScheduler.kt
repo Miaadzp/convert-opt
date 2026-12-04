@@ -343,6 +343,15 @@ class ShortEngineScheduler(
                 )
             } catch (cancelled: CancellationException) {
                 throw cancelled
+            } catch (invalid: IllegalArgumentException) {
+                // Invalid observations/snapshots are deterministic failures; retrying
+                // the same immutable pair cannot make them valid.
+                DiagnosticLog.e(
+                    "OH-ArchiveOutbox",
+                    "Observation pair rejected due to invalid payload engine=$engineName day=${snapshot.day.dayKey}",
+                    invalid
+                )
+                return
             } catch (error: Exception) {
                 DiagnosticLog.e(
                     "OH-ArchiveOutbox",

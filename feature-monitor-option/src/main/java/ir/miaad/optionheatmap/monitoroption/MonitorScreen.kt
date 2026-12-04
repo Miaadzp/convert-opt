@@ -174,7 +174,7 @@ private fun MarketStatusLine(
     lastUpdateLabel: String
 ) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 7.dp, vertical = 1.dp).height(16.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 7.dp, vertical = 1.dp).height(18.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {

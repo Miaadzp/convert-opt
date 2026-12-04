@@ -117,46 +117,62 @@ class ArchiveStorage(
         }
 
         val protectedIds = prepared.map { it.observation.observationId }
-        return database.withTransaction {
-            val statuses = MutableList<ArchiveEnqueueResult?>(prepared.size) { null }
-            val missing = mutableListOf<Int>()
+        while (true) {
+            val outcome: List<ArchiveEnqueueResult>? = database.withTransaction {
+                val statuses = MutableList<ArchiveEnqueueResult?>(prepared.size) { null }
+                val missing = mutableListOf<Int>()
 
-            prepared.forEachIndexed { index, item ->
-                val receipt = dao.getReceipt(item.observation.observationId)
-                if (receipt != null) {
-                    statuses[index] = if (receipt.matches(item.observation, item.position)) {
-                        ArchiveEnqueueResult.ALREADY_COMMITTED
-                    } else {
-                        ArchiveEnqueueResult.OBSERVATION_ID_COLLISION
+                prepared.forEachIndexed { index, item ->
+                    val receipt = dao.getReceipt(item.observation.observationId)
+                    if (receipt != null) {
+                        statuses[index] = if (receipt.matches(item.observation, item.position)) {
+                            ArchiveEnqueueResult.ALREADY_COMMITTED
+                        } else {
+                            ArchiveEnqueueResult.OBSERVATION_ID_COLLISION
+                        }
+                        return@forEachIndexed
                     }
-                    return@forEachIndexed
-                }
 
-                val existing = dao.getOutbox(item.observation.observationId)
-                if (existing != null) {
-                    statuses[index] = if (
-                        existing.matches(item.observation, item.position) &&
-                        existing.fullName == item.symbolSnapshot.fullName &&
-                        existing.orderIndex == item.symbolSnapshot.orderIndex
-                    ) {
-                        ArchiveEnqueueResult.ALREADY_QUEUED
+                    val existing = dao.getOutbox(item.observation.observationId)
+                    if (existing != null) {
+                        statuses[index] = if (
+                            existing.matches(item.observation, item.position) &&
+                            existing.fullName == item.symbolSnapshot.fullName &&
+                            existing.orderIndex == item.symbolSnapshot.orderIndex
+                        ) {
+                            ArchiveEnqueueResult.ALREADY_QUEUED
+                        } else {
+                            ArchiveEnqueueResult.OBSERVATION_ID_COLLISION
+                        }
                     } else {
-                        ArchiveEnqueueResult.OBSERVATION_ID_COLLISION
+                        missing += index
                     }
-                } else {
-                    missing += index
                 }
-            }
 
-            if (statuses.any { it == ArchiveEnqueueResult.OBSERVATION_ID_COLLISION }) {
-                return@withTransaction statuses.map {
-                    it ?: ArchiveEnqueueResult.OBSERVATION_ID_COLLISION
+                if (statuses.any { it == ArchiveEnqueueResult.OBSERVATION_ID_COLLISION }) {
+                    return@withTransaction statuses.map {
+                        it ?: ArchiveEnqueueResult.OBSERVATION_ID_COLLISION
+                    }
                 }
-            }
 
-            val requiredBytes = missing.sumOf { prepared[it].entity.payloadSizeBytes }
-            var usedBytes = dao.sumPendingOutboxBytes()
-            while (usedBytes > ArchiveOutboxCapacityPolicy.CAPACITY_BYTES - requiredBytes) {
+                val requiredBytes = missing.sumOf { prepared[it].entity.payloadSizeBytes }
+                val usedBytes = dao.sumPendingOutboxBytes()
+                if (usedBytes <= ArchiveOutboxCapacityPolicy.CAPACITY_BYTES - requiredBytes) {
+                    // Both members of a pair are inserted in this same transaction.
+                    missing.forEach { index ->
+                        val rowId = dao.insertOutbox(prepared[index].entity)
+                        check(rowId != -1L) {
+                            "Observation outbox row was inserted concurrently: ${prepared[index].observation.observationId}"
+                        }
+                        statuses[index] = ArchiveEnqueueResult.ENQUEUED
+                    }
+                    return@withTransaction statuses.map {
+                        it ?: error("Enqueue batch did not produce a result")
+                    }
+                }
+
+                // Preserve the existing short-transaction eviction policy. Pair
+                // insertion itself remains atomic after enough capacity is available.
                 val bytesToFree = usedBytes -
                     (ArchiveOutboxCapacityPolicy.CAPACITY_BYTES - requiredBytes)
                 val candidates = dao.getOldestPendingOutboxExcluding(
@@ -198,18 +214,10 @@ class ArchiveStorage(
                 check(deletedCount == oldest.size) {
                     "Outbox eviction audit does not match the deleted row count"
                 }
-                usedBytes -= freedBytes
+                null
             }
 
-            missing.forEach { index ->
-                val rowId = dao.insertOutbox(prepared[index].entity)
-                check(rowId != -1L) {
-                    "Observation outbox row was inserted concurrently: ${prepared[index].observation.observationId}"
-                }
-                statuses[index] = ArchiveEnqueueResult.ENQUEUED
-            }
-
-            statuses.map { it ?: error("Enqueue batch did not produce a result") }
+            if (outcome != null) return outcome
         }
     }
 

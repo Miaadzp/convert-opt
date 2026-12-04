@@ -65,7 +65,10 @@ class DataSyncService : Service() {
         ArchiveOutboxDrainWorker(archiveOutboxQueues)
     }
     private var archiveOutboxDrainJob: Job? = null
-    private val shortEngineScheduler = ShortEngineScheduler(archiveOutboxQueues = archiveOutboxQueues)
+    // Defer Scheduler construction until startPolling(), after Android has attached the service Context.
+    private val shortEngineScheduler by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        ShortEngineScheduler(archiveOutboxQueues = archiveOutboxQueues)
+    }
 
     private data class StopRequest(
         val reason: String,

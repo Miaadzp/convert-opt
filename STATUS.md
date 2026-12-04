@@ -476,3 +476,12 @@
 - Reset همچنان فقط چهار State موتورهای Singleton را پاک می‌کند؛ `ShortEngineHistoryStore`، Room، Outbox و آرشیو تغییر نمی‌کنند.
 - تست‌های واحد جدید برای انتظار Reset در برابر چرخه فعال، ساخت Deferred در چرخه‌های متوالی، اجرای موازی Flow/Smart Money و fail-closed بودن شکست Reset افزوده شدند.
 - Build و Test طبق دستور مالک اجرا نشدند. اعتبارسنجی کامپایل و اجرای تست‌ها همچنان باقی است.
+
+
+## اصلاح کرش شروع DataSyncService — 2026-12-04
+
+- علت: فیلد `shortEngineScheduler` به‌صورت eager ساخته می‌شد و هنگام ارزیابی آرگومان `archiveOutboxQueues`، lazy مربوط به صف آرشیو را پیش از اتصال Context سرویس فعال می‌کرد؛ در نتیجه `ArchiveDatabase.getInstance(this)` با `applicationContext` تهی فراخوانی می‌شد.
+- اصلاح: ساخت `ShortEngineScheduler` نیز به `lazy(SYNCHRONIZED)` منتقل شد تا نخستین دسترسی آن در `startPolling()`، پس از اجرای `onCreate()`، اتفاق بیفتد.
+- فایل اجرایی تغییرکرده: `core/src/main/java/ir/miaad/optionheatmap/core/service/DataSyncService.kt`.
+- Commit اصلاح: `ae14569dd065199f8fcb7d5c26069543a2c00703`.
+- Build و Test اجرا نشدند؛ طبق محدودیت ثبت‌شده پروژه تا تکمیل شش مرحله محصول، اجرای جدید آن‌ها مجاز نیست. بنابراین اصلاح در مخزن ثبت شده، اما نتیجه اجرای واقعی روی دستگاه هنوز تأیید نشده است.

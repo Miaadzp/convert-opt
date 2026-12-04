@@ -241,32 +241,27 @@ class ShortEngineScheduler(
             fullName = item.fullName,
             orderIndex = watchlistProvider().indexOfFirst { it.insCode == item.insCode }.takeIf { it >= 0 }
         )
-        enqueueObservation(
-            queues.flowShort,
-            EngineObservation.create(
-                engineType = ArchiveEngineType.FLOW_SHORT,
-                timestampMs = shortResult.timestampMs,
-                score = shortResult.metrics.score,
-                bias = shortResult.metrics.bias,
-                price = shortResult.price,
-                symbol = shortResult.symbol,
-                insCode = shortResult.insCode
-            ),
-            snapshot
+        val shortObservation = EngineObservation.create(
+            engineType = ArchiveEngineType.FLOW_SHORT,
+            timestampMs = shortResult.timestampMs,
+            score = shortResult.metrics.score,
+            bias = shortResult.metrics.bias,
+            price = shortResult.price,
+            symbol = shortResult.symbol,
+            insCode = shortResult.insCode
         )
-        enqueueObservation(
-            queues.flowMid,
-            EngineObservation.create(
-                engineType = ArchiveEngineType.FLOW_MID,
-                timestampMs = midResult.timestampMs,
-                score = midResult.metrics.score,
-                bias = midResult.metrics.bias,
-                price = midResult.price,
-                symbol = midResult.symbol,
-                insCode = midResult.insCode
-            ),
-            snapshot
+        val midObservation = EngineObservation.create(
+            engineType = ArchiveEngineType.FLOW_MID,
+            timestampMs = midResult.timestampMs,
+            score = midResult.metrics.score,
+            bias = midResult.metrics.bias,
+            price = midResult.price,
+            symbol = midResult.symbol,
+            insCode = midResult.insCode
         )
+        enqueueObservationPair("FLOW", snapshot) {
+            queues.enqueueFlowPair(shortObservation, midObservation, snapshot)
+        }
     }
 
     private suspend fun enqueueSmartMoneyObservations(
@@ -283,57 +278,75 @@ class ShortEngineScheduler(
             fullName = item.fullName,
             orderIndex = watchlistProvider().indexOfFirst { it.insCode == item.insCode }.takeIf { it >= 0 }
         )
-        enqueueObservation(
-            queues.smartMoneyShort,
-            EngineObservation.create(
-                engineType = ArchiveEngineType.SMART_MONEY_SHORT,
-                timestampMs = shortResult.timestampMs,
-                score = shortResult.metrics.score,
-                bias = shortResult.metrics.bias,
-                price = shortResult.price,
-                symbol = shortResult.symbol,
-                insCode = shortResult.insCode
-            ),
-            snapshot
+        val shortObservation = EngineObservation.create(
+            engineType = ArchiveEngineType.SMART_MONEY_SHORT,
+            timestampMs = shortResult.timestampMs,
+            score = shortResult.metrics.score,
+            bias = shortResult.metrics.bias,
+            price = shortResult.price,
+            symbol = shortResult.symbol,
+            insCode = shortResult.insCode
         )
-        enqueueObservation(
-            queues.smartMoneyMid,
-            EngineObservation.create(
-                engineType = ArchiveEngineType.SMART_MONEY_MID,
-                timestampMs = midResult.timestampMs,
-                score = midResult.metrics.score,
-                bias = midResult.metrics.bias,
-                price = midResult.price,
-                symbol = midResult.symbol,
-                insCode = midResult.insCode
-            ),
-            snapshot
+        val midObservation = EngineObservation.create(
+            engineType = ArchiveEngineType.SMART_MONEY_MID,
+            timestampMs = midResult.timestampMs,
+            score = midResult.metrics.score,
+            bias = midResult.metrics.bias,
+            price = midResult.price,
+            symbol = midResult.symbol,
+            insCode = midResult.insCode
         )
+        enqueueObservationPair("SMART_MONEY", snapshot) {
+            queues.enqueueSmartMoneyPair(shortObservation, midObservation, snapshot)
+        }
     }
 
-    private suspend fun enqueueObservation(
-        queue: ArchiveOutboxQueue,
-        observation: EngineObservation,
-        snapshot: ArchiveSymbolSnapshot
+    /**
+     * Retries the exact same observation IDs until the pair is durably accepted
+     * or the coroutine is cancelled. Backoff is capped to avoid a hot retry loop.
+     */
+    private suspend fun enqueueObservationPair(
+        engineName: String,
+        snapshot: ArchiveSymbolSnapshot,
+        enqueue: suspend () -> List<ir.miaad.optionheatmap.core.archive.ArchiveEnqueueResult>
     ) {
-        try {
-            when (val result = queue.enqueue(observation, snapshot)) {
-                ir.miaad.optionheatmap.core.archive.ArchiveEnqueueResult.ENQUEUED,
-                ir.miaad.optionheatmap.core.archive.ArchiveEnqueueResult.ALREADY_QUEUED,
-                ir.miaad.optionheatmap.core.archive.ArchiveEnqueueResult.ALREADY_COMMITTED -> Unit
-                else -> DiagnosticLog.w(
+        var retryDelayMs = INITIAL_ENQUEUE_RETRY_DELAY_MS
+        while (true) {
+            try {
+                val results = enqueue()
+                val accepted = results.all {
+                    it == ir.miaad.optionheatmap.core.archive.ArchiveEnqueueResult.ENQUEUED ||
+                        it == ir.miaad.optionheatmap.core.archive.ArchiveEnqueueResult.ALREADY_QUEUED ||
+                        it == ir.miaad.optionheatmap.core.archive.ArchiveEnqueueResult.ALREADY_COMMITTED
+                }
+                if (accepted) return
+
+                val retryable = results.any {
+                    it == ir.miaad.optionheatmap.core.archive.ArchiveEnqueueResult.CAPACITY_UNAVAILABLE
+                }
+                if (!retryable) {
+                    DiagnosticLog.e(
+                        "OH-ArchiveOutbox",
+                        "Observation pair rejected engine=$engineName results=$results day=${snapshot.day.dayKey}"
+                    )
+                    return
+                }
+                DiagnosticLog.w(
                     "OH-ArchiveOutbox",
-                    "Observation enqueue rejected engine=${observation.engineType} status=$result"
+                    "Observation pair waiting for outbox capacity engine=$engineName results=$results"
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                DiagnosticLog.e(
+                    "OH-ArchiveOutbox",
+                    "Observation pair enqueue failed; retrying same IDs engine=$engineName",
+                    error
                 )
             }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            DiagnosticLog.e(
-                "OH-ArchiveOutbox",
-                "Observation enqueue failed engine=${observation.engineType} id=${observation.observationId}",
-                error
-            )
+
+            delay(retryDelayMs)
+            retryDelayMs = (retryDelayMs * 2L).coerceAtMost(MAX_ENQUEUE_RETRY_DELAY_MS)
         }
     }
 
@@ -343,5 +356,7 @@ class ShortEngineScheduler(
     private companion object {
         const val DEFAULT_WORKER_COUNT = 3
         const val NANOS_PER_MILLI = 1_000_000L
+        const val INITIAL_ENQUEUE_RETRY_DELAY_MS = 1_000L
+        const val MAX_ENQUEUE_RETRY_DELAY_MS = 30_000L
     }
 }

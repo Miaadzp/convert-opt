@@ -86,6 +86,19 @@ interface ArchiveDao {
     )
     suspend fun getOldestPendingOutbox(limit: Int): List<ArchiveOutboxEntity>
 
+    @Query(
+        """
+        SELECT * FROM archive_outbox
+        WHERE observation_id NOT IN (:protectedIds)
+        ORDER BY queue_id ASC
+        LIMIT :limit
+        """
+    )
+    suspend fun getOldestPendingOutboxExcluding(
+        protectedIds: List<String>,
+        limit: Int
+    ): List<ArchiveOutboxEntity>
+
     @Query("DELETE FROM archive_outbox WHERE queue_id IN (:queueIds)")
     suspend fun deleteOutboxRows(queueIds: List<Long>): Int
 

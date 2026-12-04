@@ -31,6 +31,30 @@ class ArchiveOutboxQueue internal constructor(
 class ArchiveOutboxQueues(private val storage: ArchiveStorage) {
     suspend fun capacityStatus(): ArchiveOutboxCapacityStatus = storage.capacityStatus()
 
+    suspend fun enqueueFlowPair(
+        shortObservation: EngineObservation,
+        midObservation: EngineObservation,
+        snapshot: ArchiveSymbolSnapshot
+    ): List<ArchiveEnqueueResult> {
+        require(shortObservation.engineType == ArchiveEngineType.FLOW_SHORT)
+        require(midObservation.engineType == ArchiveEngineType.FLOW_MID)
+        return storage.enqueueBatch(
+            listOf(shortObservation to snapshot, midObservation to snapshot)
+        )
+    }
+
+    suspend fun enqueueSmartMoneyPair(
+        shortObservation: EngineObservation,
+        midObservation: EngineObservation,
+        snapshot: ArchiveSymbolSnapshot
+    ): List<ArchiveEnqueueResult> {
+        require(shortObservation.engineType == ArchiveEngineType.SMART_MONEY_SHORT)
+        require(midObservation.engineType == ArchiveEngineType.SMART_MONEY_MID)
+        return storage.enqueueBatch(
+            listOf(shortObservation to snapshot, midObservation to snapshot)
+        )
+    }
+
     suspend fun evictionHistory(limit: Int = 100): List<ArchiveOutboxEvictionAuditEntity> =
         storage.evictionHistory(limit)
 

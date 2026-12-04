@@ -13,9 +13,14 @@ import ir.miaad.optionheatmap.core.data.WatchlistItem
  * Empty Today data is intentionally not inserted into Room. The day and its rows
  * remain an in-memory read model until observations are committed by ArchiveStorage.
  */
-class ArchiveTodayReader(database: ArchiveDatabase) {
-    private val blockReader = ArchiveBlockReader(database)
-    private val storage = ArchiveStorage(database)
+class ArchiveTodayReader internal constructor(
+    private val blockReader: ArchiveBlockReader,
+    private val storage: ArchiveStorage
+) {
+    constructor(database: ArchiveDatabase) : this(
+        blockReader = ArchiveBlockReader(database),
+        storage = ArchiveStorage(database)
+    )
 
     suspend fun readToday(watchlist: List<WatchlistItem>): ArchiveDayBlocks {
         val today = ArchiveTimePolicy.dayKeyAt(System.currentTimeMillis())

@@ -167,19 +167,6 @@ interface ArchiveDao {
     )
     suspend fun getDaysWithData(): List<ArchiveDayEntity>
 
-    @Query(
-        """
-        SELECT d.* FROM archive_days AS d
-        WHERE d.day_state = 'ARCHIVED'
-          AND EXISTS (
-              SELECT 1 FROM archive_engine_minutes AS m
-              WHERE m.day_key = d.day_key
-          )
-        ORDER BY d.gregorian_epoch_day DESC, d.day_key DESC
-        """
-    )
-    suspend fun getArchivedDaysWithData(): List<ArchiveDayEntity>
-
     @Query("DELETE FROM archive_days WHERE day_key IN (:dayKeys)")
     suspend fun deleteDays(dayKeys: List<String>): Int
 }

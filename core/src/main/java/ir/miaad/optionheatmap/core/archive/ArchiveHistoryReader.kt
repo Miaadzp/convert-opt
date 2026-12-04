@@ -13,10 +13,16 @@ data class ArchiveDateOption(
  * crossed the day boundary. Symbol identity and ordering come from that archived
  * day, not from the current watchlist.
  */
-class ArchiveHistoryReader(database: ArchiveDatabase) {
-    private val dao = database.archiveDao()
-    private val storage = ArchiveStorage(database)
-    private val blockReader = ArchiveBlockReader(database)
+class ArchiveHistoryReader internal constructor(
+    private val dao: ArchiveDao,
+    private val storage: ArchiveStorage,
+    private val blockReader: ArchiveBlockReader
+) {
+    constructor(database: ArchiveDatabase) : this(
+        dao = database.archiveDao(),
+        storage = ArchiveStorage(database),
+        blockReader = ArchiveBlockReader(database)
+    )
 
     /**
      * Reconciles missed day boundaries, then returns archived dates with data.

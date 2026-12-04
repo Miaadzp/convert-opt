@@ -2,7 +2,6 @@ package ir.miaad.optionheatmap.core.service
 
 import ir.miaad.optionheatmap.core.archive.ArchiveEngineType
 import ir.miaad.optionheatmap.core.archive.EngineObservation
-import ir.miaad.optionheatmap.core.archive.ArchiveOutboxQueue
 import ir.miaad.optionheatmap.core.archive.ArchiveOutboxQueues
 import ir.miaad.optionheatmap.core.archive.ArchiveSymbolSnapshot
 import ir.miaad.optionheatmap.core.archive.ArchiveTimePolicy
@@ -129,6 +128,13 @@ class ShortEngineScheduler(
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
+            } catch (invalid: IllegalArgumentException) {
+                DiagnosticLog.e(
+                    "OH-ArchiveOutbox",
+                    "Observation pair rejected due to invalid payload engine=$engineName",
+                    invalid
+                )
+                return
             } catch (error: Exception) {
                 errorLogger("${engineName}_CYCLE_FAILED", error)
             }

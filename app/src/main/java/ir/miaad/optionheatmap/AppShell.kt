@@ -61,6 +61,7 @@ import ir.miaad.optionheatmap.core.monitor.DataFreshness
 import ir.miaad.optionheatmap.core.monitor.MonitorDataStore
 import ir.miaad.optionheatmap.core.network.ConnectionRecoveryController
 import ir.miaad.optionheatmap.core.network.ConnectionRecoveryPhase
+import ir.miaad.optionheatmap.core.network.ApiTrafficStats
 import ir.miaad.optionheatmap.core.monitor.MonitorSymbolSnapshot
 import ir.miaad.optionheatmap.core.monitor.QueueSide
 import ir.miaad.optionheatmap.monitoroption.MonitorColors
@@ -244,6 +245,7 @@ private fun CompactStatusLabel(
 @Composable
 private fun CompactTsetmcStatusBar(snapshots: List<MonitorSymbolSnapshot>) {
     val connection by ConnectionRecoveryController.status.collectAsStateWithLifecycle()
+    val traffic by ApiTrafficStats.stats.collectAsStateWithLifecycle()
     var clockMs by remember { mutableStateOf(System.currentTimeMillis()) }
 
     LaunchedEffect(Unit) {
@@ -280,6 +282,7 @@ private fun CompactTsetmcStatusBar(snapshots: List<MonitorSymbolSnapshot>) {
             timeZone = TimeZone.getTimeZone("Asia/Tehran")
         }.format(Date(timestamp))
     } ?: "--:--:--"
+    val trafficLabel = "(${String.format(Locale.US, "%.1f", traffic.receivedBodyBytes / 1024.0)}kb / ${traffic.requestCount})"
 
     val marketColor = if (marketLabel == "بازار باز") {
         MonitorColors.Accent
@@ -307,11 +310,19 @@ private fun CompactTsetmcStatusBar(snapshots: List<MonitorSymbolSnapshot>) {
             color = marketColor,
             modifier = Modifier.weight(1.15f)
         )
-        CompactStatusLabel(
-            text = "◷ $timeLabel",
-            color = androidx.compose.ui.graphics.Color(0xFF8CC8FF),
-            modifier = Modifier.weight(1f)
-        )
+        Column(
+            modifier = Modifier.weight(1.4f),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            CompactStatusLabel(
+                text = "◷ $timeLabel",
+                color = androidx.compose.ui.graphics.Color(0xFF8CC8FF)
+            )
+            CompactStatusLabel(
+                text = trafficLabel,
+                color = androidx.compose.ui.graphics.Color(0xFFD6E6F5)
+            )
+        }
     }
 }
 

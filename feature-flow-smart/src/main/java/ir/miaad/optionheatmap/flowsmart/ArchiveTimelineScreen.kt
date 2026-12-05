@@ -205,13 +205,19 @@ private fun ArchiveMinuteCell(data: ArchiveEngineMinuteData?, onClick: () -> Uni
             .background(ArchiveGrid)
             .clickable(onClick = onClick)
     ) {
-        if (presentation == null) {
-            Spacer(Modifier.weight(1f).height(20.dp))
-        } else {
-            val leftColor = if (presentation.leftIsBuy) buyColor else sellColor
-            val rightColor = if (presentation.leftIsBuy) sellColor else buyColor
-            Box(Modifier.weight(presentation.leftWeight.toFloat()).height(20.dp).background(leftColor))
-            Box(Modifier.weight(presentation.rightWeight.toFloat()).height(20.dp).background(rightColor))
+        when {
+            presentation == null || (!presentation.hasBuy && !presentation.hasSell) ->
+                Spacer(Modifier.weight(1f).height(20.dp))
+            presentation.hasBuy && !presentation.hasSell ->
+                Box(Modifier.weight(1f).height(20.dp).background(buyColor))
+            !presentation.hasBuy && presentation.hasSell ->
+                Box(Modifier.weight(1f).height(20.dp).background(sellColor))
+            else -> {
+                val leftColor = if (presentation.leftIsBuy) buyColor else sellColor
+                val rightColor = if (presentation.leftIsBuy) sellColor else buyColor
+                Box(Modifier.weight(presentation.leftWeight.toFloat()).height(20.dp).background(leftColor))
+                Box(Modifier.weight(presentation.rightWeight.toFloat()).height(20.dp).background(rightColor))
+            }
         }
     }
 }

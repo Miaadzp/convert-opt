@@ -113,3 +113,33 @@ fun flowTableCellTones(row: FlowTableRow): FlowTableCellTones {
         midSignal = if (midScore?.isFinite() == true && hasDisplayValue(midBias)) midTone else SignalTone.NEUTRAL
     )
 }
+
+
+enum class SmartMoneyViewMode { SHORT, MID }
+
+data class SmartMoneyTableRow(
+    val symbol: String,
+    val insCode: String,
+    val shortResult: SmartMoneyEngineResult? = null,
+    val midResult: SmartMoneyMidResult? = null
+)
+
+/** Projects only enabled watchlist symbols, preserving their configured order. */
+fun projectSmartMoneyTableRows(
+    watchlist: List<WatchlistItem>,
+    viewMode: SmartMoneyViewMode,
+    shortResults: Map<String, SmartMoneyEngineResult>,
+    midResults: Map<String, SmartMoneyMidResult>
+): List<SmartMoneyTableRow> = watchlist.asSequence()
+    .filter { it.enabled }
+    .map { item ->
+        val short = shortResults[item.insCode]?.takeIf { it.insCode == item.insCode }
+        val mid = midResults[item.insCode]?.takeIf { it.insCode == item.insCode }
+        SmartMoneyTableRow(
+            symbol = item.symbol,
+            insCode = item.insCode,
+            shortResult = if (viewMode == SmartMoneyViewMode.SHORT) short else null,
+            midResult = if (viewMode == SmartMoneyViewMode.MID) mid else null
+        )
+    }
+    .toList()

@@ -366,9 +366,12 @@ class TsetmcApi {
                         if (reportConnection) ConnectionRecoveryController.onTsetmcHttpResponse(statusCode!!)
                         contentType = connection.contentType
                         val stream = if (statusCode in 200..299) connection.inputStream else connection.errorStream
-                        val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-                        bodyBytes = body.toByteArray(Charsets.UTF_8).size
+                        // Count the exact response-body bytes read from the network stream.
+                        // Decode only after counting so UTF-8 replacement/re-encoding cannot skew the total.
+                        val responseBodyBytes = stream?.use { it.readBytes() } ?: byteArrayOf()
+                        bodyBytes = responseBodyBytes.size
                         ApiTrafficStats.onResponseBodyReceived(bodyBytes.toLong())
+                        val body = String(responseBodyBytes, Charsets.UTF_8)
                         val duration = System.currentTimeMillis() - startedAt
                         DiagnosticLog.i(TAG, "HTTP_RESPONSE url=$url status=$statusCode contentType=$contentType bodyBytes=$bodyBytes durationMs=$duration")
 

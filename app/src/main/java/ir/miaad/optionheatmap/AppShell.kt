@@ -282,7 +282,7 @@ private fun CompactTsetmcStatusBar(snapshots: List<MonitorSymbolSnapshot>) {
             timeZone = TimeZone.getTimeZone("Asia/Tehran")
         }.format(Date(timestamp))
     } ?: "--:--:--"
-    val trafficLabel = "(${String.format(Locale.US, "%.1f", traffic.receivedBodyBytes / 1024.0)}kb / ${traffic.requestCount})"
+    val trafficLabel = "(${String.format(Locale.US, "%.1f", traffic.receivedBodyBytes / 1024.0)}KB / ${traffic.requestCount})"
 
     val marketColor = if (marketLabel == "بازار باز") {
         MonitorColors.Accent

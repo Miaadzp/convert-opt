@@ -40,6 +40,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -63,6 +65,7 @@ import ir.miaad.optionheatmap.flowsmart.OrderFlowViewMode
 import ir.miaad.optionheatmap.flowsmart.SmartMoneyHelpScreen
 import ir.miaad.optionheatmap.monitoroption.QueueState
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -125,6 +128,7 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
                     Button(onClick = onExportDiagnostic, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
                         Text("ذخیره گزارش تشخیصی")
                     }
+                    CompactTsetmcStatusBar(snapshots = snapshots)
                     Box(Modifier.weight(1f)) {
                         when {
                             calendarOpen -> CalendarScreen(onBack = { calendarOpen = false })
@@ -210,6 +214,87 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun CompactTsetmcStatusBar(snapshots: List<MonitorSymbolSnapshot>) {
+    val connection by ConnectionRecoveryController.status.collectAsStateWithLifecycle()
+    var clockMs by remember { mutableStateOf(System.currentTimeMillis()) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1_000L)
+            clockMs = System.currentTimeMillis()
+        }
+    }
+
+    val marketLabel = when {
+        WorkCalendarRepository.isMarketWindowOpen() -> "بازار باز"
+        WorkCalendarRepository.isTradingDay() -> "خارج از ساعت"
+        else -> "تعطیل"
+    }
+    val connectionLabel = when (connection.phase) {
+        ConnectionRecoveryPhase.CONNECTED, ConnectionRecoveryPhase.RECOVERED -> "متصل"
+        ConnectionRecoveryPhase.DEVICE_OFFLINE -> "اینترنت قطع"
+        ConnectionRecoveryPhase.RETRYING -> "اتصال مجدد"
+        ConnectionRecoveryPhase.STARTING, ConnectionRecoveryPhase.VERIFYING -> "در حال بررسی"
+        ConnectionRecoveryPhase.STOPPED -> "غیرفعال"
+    }
+    val connectionColor = when (connection.phase) {
+        ConnectionRecoveryPhase.CONNECTED, ConnectionRecoveryPhase.RECOVERED -> MonitorColors.Accent
+        ConnectionRecoveryPhase.DEVICE_OFFLINE, ConnectionRecoveryPhase.RETRYING -> androidx.compose.ui.graphics.Color(0xFFFFB74D)
+        else -> MonitorColors.TextDim
+    }
+    val lastSuccessfulEndpointMs = snapshots
+        .flatMap { snapshot ->
+            listOfNotNull(
+                snapshot.infoHealth.lastSuccessMs,
+                snapshot.priceHealth.lastSuccessMs,
+                snapshot.bestHealth.lastSuccessMs
+            )
+        }
+        .maxOrNull()
+    val timeLabel = lastSuccessfulEndpointMs?.let { timestamp ->
+        SimpleDateFormat("HH:mm:ss", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("Asia/Tehran")
+        }.format(Date(timestamp))
+    } ?: "--:--:--"
+
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "● $connectionLabel",
+            modifier = Modifier.weight(1f),
+            color = connectionColor,
+            fontSize = 9.sp,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Clip
+        )
+        Text(
+            text = "● $marketLabel",
+            modifier = Modifier.weight(1.15f),
+            color = if (marketLabel == "بازار باز") MonitorColors.Accent else androidx.compose.ui.graphics.Color(0xFFFFD166),
+            fontSize = 9.sp,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Clip
+        )
+        Text(
+            text = "↻ $timeLabel",
+            modifier = Modifier.weight(1f),
+            color = MonitorColors.TextDim,
+            fontSize = 9.sp,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Clip
+        )
     }
 }
 

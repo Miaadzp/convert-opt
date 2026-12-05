@@ -5,6 +5,8 @@ package ir.miaad.optionheatmap.flowsmart
  * The stronger signal occupies the larger side; the earlier signal is rendered on the left.
  */
 internal data class ArchiveCellPresentation(
+    val hasBuy: Boolean,
+    val hasSell: Boolean,
     val leftIsBuy: Boolean,
     val leftWeight: Double,
     val rightWeight: Double
@@ -32,7 +34,7 @@ internal fun archiveCellPresentation(
     } else {
         buyStrength >= sellStrength
     }
-    return ArchiveCellPresentation(leftIsBuy, leftWeight, 100.0 - leftWeight)
+    return ArchiveCellPresentation(buyScore > 0.3, sellScore > 0.3, leftIsBuy, leftWeight, 100.0 - leftWeight)
 }
 
 /** Exact v2.9 heatmap intensity formula: 60% score strength + 40% signal count. */

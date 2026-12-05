@@ -2,7 +2,7 @@ name: Build APK
 
 on:
   push:
-    branches: [ main, lewis, feature/flow-timeline-v29-unified ]
+    branches: [ main, lewis ]
   workflow_dispatch:
 
 jobs:

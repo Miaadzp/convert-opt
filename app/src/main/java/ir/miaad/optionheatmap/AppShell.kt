@@ -61,6 +61,7 @@ import ir.miaad.optionheatmap.core.monitor.DataFreshness
 import ir.miaad.optionheatmap.core.monitor.MonitorDataStore
 import ir.miaad.optionheatmap.core.network.ConnectionRecoveryController
 import ir.miaad.optionheatmap.core.network.ConnectionRecoveryPhase
+import ir.miaad.optionheatmap.core.network.ApiTrafficStats
 import ir.miaad.optionheatmap.core.monitor.MonitorSymbolSnapshot
 import ir.miaad.optionheatmap.core.monitor.QueueSide
 import ir.miaad.optionheatmap.monitoroption.MonitorColors
@@ -223,6 +224,27 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
     }
 }
 
+private fun formatTrafficBytes(bytes: Long): String {
+    val units = arrayOf("B", "KB", "MB", "GB", "TB")
+    var value = bytes.coerceAtLeast(0L).toDouble()
+    var unitIndex = 0
+    while (value >= 1024.0 && unitIndex < units.lastIndex) {
+        value /= 1024.0
+        unitIndex++
+    }
+    return if (unitIndex == 0) {
+        "${value.toLong()}${units[unitIndex]}"
+    } else {
+        "${String.format(Locale.US, "%.1f", value)}${units[unitIndex]}"
+    }
+}
+
+private fun formatTrafficRequestCount(count: Long): String = when {
+    count >= 1_000_000L -> String.format(Locale.US, "%.1fM", count / 1_000_000.0)
+    count >= 1_000L -> String.format(Locale.US, "%.1fK", count / 1_000.0)
+    else -> count.coerceAtLeast(0L).toString()
+}
+
 @Composable
 private fun CompactStatusLabel(
     text: String,
@@ -235,8 +257,8 @@ private fun CompactStatusLabel(
         color = color,
         fontSize = 9.sp,
         textAlign = TextAlign.Center,
-        maxLines = 1,
-        softWrap = false,
+        maxLines = 2,
+        softWrap = true,
         overflow = TextOverflow.Visible
     )
 }
@@ -244,6 +266,7 @@ private fun CompactStatusLabel(
 @Composable
 private fun CompactTsetmcStatusBar(snapshots: List<MonitorSymbolSnapshot>) {
     val connection by ConnectionRecoveryController.status.collectAsStateWithLifecycle()
+    val traffic by ApiTrafficStats.stats.collectAsStateWithLifecycle()
     var clockMs by remember { mutableStateOf(System.currentTimeMillis()) }
 
     LaunchedEffect(Unit) {
@@ -280,6 +303,7 @@ private fun CompactTsetmcStatusBar(snapshots: List<MonitorSymbolSnapshot>) {
             timeZone = TimeZone.getTimeZone("Asia/Tehran")
         }.format(Date(timestamp))
     } ?: "--:--:--"
+    val trafficLabel = "(${formatTrafficBytes(traffic.receivedBodyBytes)} / ${formatTrafficRequestCount(traffic.requestCount)})"
 
     val marketColor = if (marketLabel == "بازار باز") {
         MonitorColors.Accent
@@ -307,11 +331,19 @@ private fun CompactTsetmcStatusBar(snapshots: List<MonitorSymbolSnapshot>) {
             color = marketColor,
             modifier = Modifier.weight(1.15f)
         )
-        CompactStatusLabel(
-            text = "◷ $timeLabel",
-            color = androidx.compose.ui.graphics.Color(0xFF8CC8FF),
-            modifier = Modifier.weight(1f)
-        )
+        Column(
+            modifier = Modifier.weight(1.4f),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            CompactStatusLabel(
+                text = "◷ $timeLabel",
+                color = androidx.compose.ui.graphics.Color(0xFF8CC8FF)
+            )
+            CompactStatusLabel(
+                text = trafficLabel,
+                color = androidx.compose.ui.graphics.Color(0xFFD6E6F5)
+            )
+        }
     }
 }
 

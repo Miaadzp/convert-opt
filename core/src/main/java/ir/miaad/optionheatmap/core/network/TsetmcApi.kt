@@ -361,12 +361,15 @@ class TsetmcApi {
                     try {
                         if (!continuation.isActive) throw CancellationException("HTTP request cancelled")
                         DiagnosticLog.i(TAG, "HTTP_START time=$startedAt url=$url")
+                        ApiTrafficStats.onRequestStarted()
                         statusCode = connection.responseCode
                         if (reportConnection) ConnectionRecoveryController.onTsetmcHttpResponse(statusCode!!)
                         contentType = connection.contentType
                         val stream = if (statusCode in 200..299) connection.inputStream else connection.errorStream
-                        val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-                        bodyBytes = body.toByteArray(Charsets.UTF_8).size
+                        val responseBody = stream?.use { it.readBytes() } ?: ByteArray(0)
+                        bodyBytes = responseBody.size
+                        ApiTrafficStats.onResponseBodyReceived(bodyBytes.toLong())
+                        val body = String(responseBody, Charsets.UTF_8)
                         val duration = System.currentTimeMillis() - startedAt
                         DiagnosticLog.i(TAG, "HTTP_RESPONSE url=$url status=$statusCode contentType=$contentType bodyBytes=$bodyBytes durationMs=$duration")
 

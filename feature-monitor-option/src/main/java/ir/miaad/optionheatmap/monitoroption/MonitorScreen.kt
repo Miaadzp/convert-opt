@@ -46,6 +46,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ir.miaad.optionheatmap.core.alerts.AlertEntry
 import java.util.Locale
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.TimeZone
 import kotlin.math.abs
 
 object MonitorColors {
@@ -112,10 +115,15 @@ fun MonitorScreen(
     onSymbolLongPress: (MonitorRow) -> Unit = {},
     feedbackMasterEnabled: Boolean = true,
     onFeedbackMasterChange: (Boolean) -> Unit = {},
-    onWatchlistClick: () -> Unit = {}
+    onWatchlistClick: () -> Unit = {},
+    isConnected: Boolean = false,
+    isTradingDay: Boolean = false,
+    isMarketWindowOpen: Boolean = false,
+    lastEndpointUpdateMs: Long? = null
 ) {
     Column(Modifier.fillMaxSize().background(MonitorColors.Dark)) {
         TopBar(feedbackMasterEnabled, onFeedbackMasterChange, onSettingsClick, onHistoryClick, onWatchlistClick)
+        MarketStatusStrip(isConnected, isTradingDay, isMarketWindowOpen, lastEndpointUpdateMs)
         AlertBanner(alerts, alertFontSp, animationDurationMs, timerActive, onClearAllAlerts)
         HeaderRow()
         if (rows.isEmpty()) {
@@ -156,6 +164,43 @@ private fun TopBar(
         TopButton("فهرست هشدارها", onClick = onHistoryClick)
         TopButton("ساختار رصد", onClick = {})
         TopButton("واچ‌لیست", onClick = onWatchlistClick)
+    }
+}
+
+
+@Composable
+private fun MarketStatusStrip(
+    isConnected: Boolean,
+    isTradingDay: Boolean,
+    isMarketWindowOpen: Boolean,
+    lastEndpointUpdateMs: Long?
+) {
+    val marketText = when {
+        !isTradingDay -> "تعطیل"
+        !isMarketWindowOpen -> "خارج از ساعت"
+        else -> "بازار فعال"
+    }
+    val marketColor = if (isMarketWindowOpen) MonitorColors.Up else MonitorColors.Accent
+    val updateText = lastEndpointUpdateMs?.let {
+        val formatter = SimpleDateFormat("HH:mm:ss", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("Asia/Tehran")
+        }
+        formatter.format(Date(it))
+    } ?: "—"
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 1.dp),
+        horizontalArrangement = Arrangement.End,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Dot(if (isConnected) MonitorColors.Up else MonitorColors.Down, 5)
+            Spacer(Modifier.width(3.dp))
+            Text(if (isConnected) "متصل" else "قطع", color = MonitorColors.TextDim, fontSize = 9.sp)
+        }
+        Spacer(Modifier.width(10.dp))
+        Text("● $marketText", color = marketColor, fontSize = 9.sp, maxLines = 1)
+        Spacer(Modifier.width(10.dp))
+        Text("↻ $updateText", color = MonitorColors.TextDim, fontSize = 9.sp, maxLines = 1)
     }
 }
 

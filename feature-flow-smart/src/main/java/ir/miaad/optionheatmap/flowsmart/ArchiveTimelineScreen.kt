@@ -85,7 +85,8 @@ internal fun ArchiveTimelineScreen(
     var selected by remember { mutableStateOf<SelectedArchiveCell?>(null) }
     val tableRowsByKey = remember(tableRows) { tableRows.orEmpty().associateBy { it.insCode to it.type } }
     val tableWidth = if (viewMode.showsMidColumns) 1_450.dp else 1_240.dp
-    val unifiedRowHeight = 36.dp
+    val compactRowHeight = 14.dp
+    val headerHeight = 18.dp
 
     LaunchedEffect(dayKey, database, watchlist) {
         val reader = ArchiveReadRepository(database)
@@ -153,19 +154,19 @@ internal fun ArchiveTimelineScreen(
                             if (tableRows != null) {
                                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                                     Box(Modifier.width(tableWidth)) {
-                                        FlowTableHeader(viewMode.showsMidColumns, fixedHeight = unifiedRowHeight)
+                                        FlowTableHeader(viewMode.showsMidColumns, fixedHeight = headerHeight)
                                     }
                                 }
                             } else {
                                 ArchiveLabel("نماد / موتور", true)
                             }
                             Row(
-                                Modifier.height(unifiedRowHeight),
+                                Modifier.height(headerHeight),
                                 verticalAlignment = Alignment.Bottom
                             ) {
                                 for (minuteIndex in 0 until ArchiveTimePolicy.MINUTE_COUNT) {
                                     Box(
-                                        Modifier.width(10.dp).height(28.dp),
+                                        Modifier.width(10.dp).height(16.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         if (minuteIndex % 15 == 0 || minuteIndex == ArchiveTimePolicy.MINUTE_COUNT - 1) {
@@ -183,7 +184,7 @@ internal fun ArchiveTimelineScreen(
                         }
                         var rowOrdinal = 0
                         symbols.forEach { symbol ->
-                            visibleArchiveEngineTypes(viewMode).forEach { engineType ->
+                            visibleArchiveEngineTypes(viewMode).forEachIndexed { symbolRowIndex, engineType ->
                                 val rowLabel = when (engineType) {
                                     ArchiveEngineType.FLOW_SHORT -> "جریان سفارش کوتاه"
                                     ArchiveEngineType.FLOW_MID -> "جریان سفارش میانی"
@@ -191,7 +192,7 @@ internal fun ArchiveTimelineScreen(
                                     ArchiveEngineType.SMART_MONEY_MID -> "پول هوشمند میانی"
                                 }
                                 val byMinute = remember(symbol, engineType) { symbol.minutes.associateBy { it.minuteIndex } }
-                                val rowHeight = if (tableRows != null) unifiedRowHeight else 24.dp
+                                val rowHeight = compactRowHeight
                                 Row(
                                     Modifier.background(ArchiveBackground),
                                     verticalAlignment = Alignment.CenterVertically
@@ -206,7 +207,8 @@ internal fun ArchiveTimelineScreen(
                                                         tableRow,
                                                         viewMode.showsMidColumns,
                                                         rowOrdinal % 2 == 1,
-                                                        fixedHeight = rowHeight
+                                                        fixedHeight = rowHeight,
+                                                        showSymbol = symbolRowIndex == 0
                                                     )
                                                 } else {
                                                     Spacer(Modifier.width(tableWidth).height(rowHeight))
@@ -214,7 +216,11 @@ internal fun ArchiveTimelineScreen(
                                             }
                                         }
                                     } else {
-                                        ArchiveLabel("${symbol.symbol}  •  $rowLabel", false, height = rowHeight)
+                                        ArchiveGroupRowLabel(
+                                            symbol = symbol.symbol.takeIf { symbolRowIndex == 0 },
+                                            rowLabel = rowLabel,
+                                            height = rowHeight
+                                        )
                                     }
                                     Row(
                                         Modifier.height(rowHeight),
@@ -240,7 +246,7 @@ internal fun ArchiveTimelineScreen(
                                 }
                                 rowOrdinal++
                             }
-                            Spacer(Modifier.fillMaxWidth().height(3.dp).background(ArchiveGrid))
+                            Spacer(Modifier.fillMaxWidth().height(8.dp))
                         }
                     }
                 }
@@ -279,6 +285,25 @@ private fun ArchiveLabel(text: String, header: Boolean, height: Dp = 28.dp) {
 }
 
 @Composable
+private fun ArchiveGroupRowLabel(symbol: String?, rowLabel: String, height: Dp) {
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        Row(
+            Modifier.width(178.dp).height(height).padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.width(66.dp), contentAlignment = Alignment.CenterStart) {
+                if (symbol != null) {
+                    Text(symbol, color = ArchiveText, fontSize = 8.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+            }
+            Box(Modifier.width(108.dp), contentAlignment = Alignment.CenterStart) {
+                Text(rowLabel, color = ArchiveMuted, fontSize = 7.sp, maxLines = 1)
+            }
+        }
+    }
+}
+
+@Composable
 private fun ArchiveMinuteCell(
     data: ArchiveEngineMinuteData?,
     rowHeight: Dp,
@@ -301,22 +326,22 @@ private fun ArchiveMinuteCell(
         contentAlignment = Alignment.CenterStart
     ) {
         Row(
-            Modifier.width(9.dp).height(11.dp)
+            Modifier.width(8.dp).height(8.dp)
                 .clip(RoundedCornerShape(2.dp))
                 .background(Color(0xFFEBEDF0))
         ) {
             when {
                 presentation == null || (!presentation.hasBuy && !presentation.hasSell) ->
-                    Spacer(Modifier.weight(1f).height(11.dp))
+                    Spacer(Modifier.weight(1f).height(8.dp))
                 presentation.hasBuy && !presentation.hasSell ->
-                    Box(Modifier.weight(1f).height(11.dp).background(buyColor))
+                    Box(Modifier.weight(1f).height(8.dp).background(buyColor))
                 !presentation.hasBuy && presentation.hasSell ->
-                    Box(Modifier.weight(1f).height(11.dp).background(sellColor))
+                    Box(Modifier.weight(1f).height(8.dp).background(sellColor))
                 else -> {
                     val leftColor = if (presentation.leftIsBuy) buyColor else sellColor
                     val rightColor = if (presentation.leftIsBuy) sellColor else buyColor
-                    Box(Modifier.weight(presentation.leftWeight.toFloat()).height(11.dp).background(leftColor))
-                    Box(Modifier.weight(presentation.rightWeight.toFloat()).height(11.dp).background(rightColor))
+                    Box(Modifier.weight(presentation.leftWeight.toFloat()).height(8.dp).background(leftColor))
+                    Box(Modifier.weight(presentation.rightWeight.toFloat()).height(8.dp).background(rightColor))
                 }
             }
         }

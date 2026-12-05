@@ -41,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -355,23 +356,25 @@ private fun ViewModeChip(text: String, selected: Boolean, onClick: () -> Unit) {
 
 @Composable
 internal fun FlowTableHeader(showMid: Boolean, fixedHeight: Dp? = null) {
+    val compact = fixedHeight != null
     FlowTableRowLayout(background = FlowColors.Light, fixedHeight = fixedHeight) {
-        HeaderCell("نماد", 90)
-        HeaderCell("نوع ردیف", 120)
-        HeaderCell("قیمت", 90)
-        HeaderCell("امتیاز کوتاه", 100)
-        HeaderCell("سیگنال کوتاه", 110)
+        HeaderCell("نماد", 90, compact = compact)
+        HeaderCell("نوع ردیف", 120, compact = compact)
+        HeaderCell("قیمت", 90, compact = compact)
+        HeaderCell("امتیاز کوتاه", 100, compact = compact)
+        HeaderCell("سیگنال کوتاه", 110, compact = compact)
         if (showMid) {
-            HeaderCell("امتیاز میانی", 100)
-            HeaderCell("سیگنال میانی", 110)
+            HeaderCell("امتیاز میانی", 100, compact = compact)
+            HeaderCell("سیگنال میانی", 110, compact = compact)
         }
-        HeaderCell("شاخص‌های اختصاصی Flow", 350)
-        HeaderCell("شاخص‌های اختصاصی پول هوشمند", 380)
+        HeaderCell("شاخص‌های اختصاصی Flow", 350, compact = compact)
+        HeaderCell("شاخص‌های اختصاصی پول هوشمند", 380, compact = compact)
     }
 }
 
 @Composable
-internal fun FlowTableLine(row: FlowTableRow, showMid: Boolean, striped: Boolean, fixedHeight: Dp? = null) {
+internal fun FlowTableLine(row: FlowTableRow, showMid: Boolean, striped: Boolean, fixedHeight: Dp? = null, showSymbol: Boolean = true) {
+    val compact = fixedHeight != null
     val shortScore = when (row.type) {
         OrderFlowRowType.FLOW_SHORT -> row.flowShortResult?.metrics?.score
         OrderFlowRowType.SMART_MONEY_SHORT -> row.smartMoneyShortResult?.metrics?.score
@@ -432,17 +435,17 @@ internal fun FlowTableLine(row: FlowTableRow, showMid: Boolean, striped: Boolean
     }
 
     FlowTableRowLayout(background = if (striped) FlowColors.Light else FlowColors.Dark, fixedHeight = fixedHeight) {
-        ValueCell(row.symbol, 90, FlowColors.TextMain, true)
-        ValueCell(row.type.label(), 120, FlowColors.TextDim)
-        ValueCell(price?.let(::formatPrice) ?: "—", 90)
-        ValueCell(shortScore?.let(::formatScore) ?: "—", 100, shortScoreColor, true)
-        ValueCell(shortBias ?: "—", 110, shortSignalColor)
+        ValueCell(if (showSymbol) row.symbol else "", 90, FlowColors.TextMain, true, compact = compact)
+        ValueCell(row.type.label(), 120, FlowColors.TextDim, compact = compact)
+        ValueCell(price?.let(::formatPrice) ?: "—", 90, compact = compact)
+        ValueCell(shortScore?.let(::formatScore) ?: "—", 100, shortScoreColor, true, compact = compact)
+        ValueCell(shortBias ?: "—", 110, shortSignalColor, compact = compact)
         if (showMid) {
-            ValueCell(midScore?.let(::formatScore) ?: "—", 100, midScoreColor, true)
-            ValueCell(midBias ?: "—", 110, midSignalColor)
+            ValueCell(midScore?.let(::formatScore) ?: "—", 100, midScoreColor, true, compact = compact)
+            ValueCell(midBias ?: "—", 110, midSignalColor, compact = compact)
         }
-        MetricCell(flowMetrics ?: "—", 350)
-        MetricCell(smartMetrics ?: "—", 380)
+        MetricCell(flowMetrics ?: "—", 350, compact = compact)
+        MetricCell(smartMetrics ?: "—", 380, compact = compact)
     }
 }
 
@@ -474,23 +477,23 @@ private fun FlowTableRowLayout(
 }
 
 @Composable
-private fun HeaderCell(text: String, width: Int) {
+private fun HeaderCell(text: String, width: Int, compact: Boolean = false) {
     Box(Modifier.width(width.dp).padding(horizontal = 2.dp), contentAlignment = Alignment.Center) {
-        Text(text, color = FlowColors.TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 2)
+        Text(text, color = FlowColors.TextDim, fontSize = if (compact) 8.sp else 10.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 2)
     }
 }
 
 @Composable
-private fun ValueCell(text: String, width: Int, color: Color = FlowColors.TextMain, bold: Boolean = false) {
+private fun ValueCell(text: String, width: Int, color: Color = FlowColors.TextMain, bold: Boolean = false, compact: Boolean = false) {
     Box(Modifier.width(width.dp).padding(horizontal = 2.dp), contentAlignment = Alignment.Center) {
-        Text(text, color = color, fontSize = 10.sp, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, textAlign = TextAlign.Center, maxLines = 1)
+        Text(text, color = color, fontSize = if (compact) 7.sp else 10.sp, fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal, textAlign = TextAlign.Center, maxLines = 1)
     }
 }
 
 @Composable
-private fun MetricCell(text: String, width: Int) {
+private fun MetricCell(text: String, width: Int, compact: Boolean = false) {
     Box(Modifier.width(width.dp).padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
-        Text(text, color = FlowColors.TextMain, fontSize = 9.sp, textAlign = TextAlign.Center, maxLines = 2)
+        Text(if (compact) text.replace("\n", " • ") else text, color = FlowColors.TextMain, fontSize = if (compact) 6.sp else 9.sp, textAlign = TextAlign.Center, maxLines = if (compact) 1 else 2, overflow = if (compact) TextOverflow.Ellipsis else TextOverflow.Clip)
     }
 }
 

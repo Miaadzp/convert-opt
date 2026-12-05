@@ -20,6 +20,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.layout.heightIn
+import ir.miaad.optionheatmap.core.archive.ArchiveDatabase
+import ir.miaad.optionheatmap.core.archive.ArchiveDateOption
+import ir.miaad.optionheatmap.core.archive.ArchiveHistoryReader
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -66,17 +75,47 @@ fun FlowOrderScreen(
         projectFlowTableRows(watchlist, viewMode, flowShort, flowMid, smartShort, smartMid)
     }
     var helpExpanded by remember { mutableStateOf(false) }
+    var selectedArchiveDayKey by remember { mutableStateOf<String?>(null) }
+    var archiveDialogOpen by remember { mutableStateOf(false) }
+    var archiveLoading by remember { mutableStateOf(false) }
+    var archiveDates by remember { mutableStateOf<List<ArchiveDateOption>>(emptyList()) }
+    var archiveLoadError by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val archiveDatabase = remember(context) { ArchiveDatabase.getInstance(context) }
+    val archiveReader = remember(archiveDatabase) { ArchiveHistoryReader(archiveDatabase) }
 
     Column(Modifier.fillMaxSize().background(FlowColors.Dark).padding(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             ViewModeChip("کوتاه", viewMode == OrderFlowViewMode.SHORT) { onViewModeChange(OrderFlowViewMode.SHORT) }
             ViewModeChip("کوتاه و میانی", viewMode == OrderFlowViewMode.SHORT_AND_MID) { onViewModeChange(OrderFlowViewMode.SHORT_AND_MID) }
             ViewModeChip(if (helpExpanded) "بستن راهنما" else "راهنما", helpExpanded) { helpExpanded = !helpExpanded }
+            if (selectedArchiveDayKey == null) {
+                ViewModeChip("آرشیو", false) {
+                    scope.launch {
+                        archiveLoading = true
+                        archiveLoadError = null
+                        try {
+                            archiveDates = archiveReader.listArchiveDates()
+                        } catch (failure: Exception) {
+                            archiveLoadError = failure.message ?: "خواندن فهرست آرشیو ناموفق بود."
+                            archiveDates = emptyList()
+                        } finally {
+                            archiveLoading = false
+                            archiveDialogOpen = true
+                        }
+                    }
+                }
+            } else {
+                ViewModeChip("بازگشت به امروز", true) { selectedArchiveDayKey = null }
+            }
             Spacer(Modifier.weight(1f))
             Text("${watchlist.count { it.enabled }} نماد فعال", color = FlowColors.TextDim, fontSize = 11.sp)
         }
         if (helpExpanded) FlowOrderHelp()
-        if (rows.isEmpty()) {
+        if (selectedArchiveDayKey != null) {
+            ArchiveTimelineScreen(dayKey = selectedArchiveDayKey!!, database = archiveDatabase)
+        } else if (rows.isEmpty()) {
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                 Text("نماد فعالی در واچ‌لیست وجود ندارد", color = FlowColors.TextDim, fontSize = 13.sp)
             }
@@ -93,6 +132,34 @@ fun FlowOrderScreen(
                 }
             }
         }
+    }
+
+    if (archiveDialogOpen) {
+        AlertDialog(
+            onDismissRequest = { archiveDialogOpen = false },
+            title = { Text("انتخاب روز آرشیو") },
+            text = {
+                when {
+                    archiveLoading -> Text("در حال دریافت تاریخ‌ها…")
+                    archiveLoadError != null -> Text(archiveLoadError.orEmpty())
+                    archiveDates.isEmpty() -> Text("هنوز روز آرشیویِ دارای داده ثبت نشده است.")
+                    else -> Column(
+                        Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        archiveDates.forEach { option ->
+                            TextButton(
+                                onClick = {
+                                    selectedArchiveDayKey = option.dayKey
+                                    archiveDialogOpen = false
+                                }
+                            ) { Text(option.dayKey) }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { archiveDialogOpen = false }) { Text("بستن") } }
+        )
     }
 }
 

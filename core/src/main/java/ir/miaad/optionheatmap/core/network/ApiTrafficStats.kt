@@ -4,7 +4,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Process-lifetime traffic totals for requests sent through TsetmcApi.
@@ -16,21 +15,19 @@ data class ApiTrafficSnapshot(
 )
 
 object ApiTrafficStats {
-    private val requestCount = AtomicLong(0L)
-    private val receivedBodyBytes = AtomicLong(0L)
     private val mutableStats = MutableStateFlow(ApiTrafficSnapshot())
     val stats: StateFlow<ApiTrafficSnapshot> = mutableStats.asStateFlow()
 
     fun onRequestStarted() {
         mutableStats.update { current ->
-            current.copy(requestCount = requestCount.incrementAndGet())
+            current.copy(requestCount = current.requestCount + 1L)
         }
     }
 
     fun onResponseBodyReceived(bytes: Long) {
         if (bytes <= 0L) return
         mutableStats.update { current ->
-            current.copy(receivedBodyBytes = receivedBodyBytes.addAndGet(bytes))
+            current.copy(receivedBodyBytes = current.receivedBodyBytes + bytes)
         }
     }
 }

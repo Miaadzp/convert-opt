@@ -20,6 +20,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.LaunchedEffect
@@ -33,6 +34,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ir.miaad.optionheatmap.core.archive.ArchiveDatabase
@@ -72,12 +76,16 @@ internal fun ArchiveTimelineScreen(
     dayKey: String?,
     database: ArchiveDatabase,
     watchlist: List<WatchlistItem>,
-    viewMode: OrderFlowViewMode
+    viewMode: OrderFlowViewMode,
+    tableRows: List<FlowTableRow>? = null
 ) {
     var day by remember(dayKey) { mutableStateOf<ArchiveDayBlocks?>(null) }
     var loading by remember(dayKey) { mutableStateOf(true) }
     var error by remember(dayKey) { mutableStateOf<String?>(null) }
     var selected by remember { mutableStateOf<SelectedArchiveCell?>(null) }
+    val tableRowsByKey = remember(tableRows) { tableRows.orEmpty().associateBy { it.insCode to it.type } }
+    val tableWidth = if (viewMode.showsMidColumns) 1_450.dp else 1_240.dp
+    val unifiedRowHeight = 36.dp
 
     LaunchedEffect(dayKey, database, watchlist) {
         val reader = ArchiveReadRepository(database)
@@ -134,63 +142,106 @@ internal fun ArchiveTimelineScreen(
             }
             else -> {
                 val symbols = day!!.symbols
-                Column(
-                    Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).verticalScroll(rememberScrollState())
-                ) {
-                    Row(
-                        Modifier.background(ArchivePanel).padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Column(
+                        Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).verticalScroll(rememberScrollState())
                     ) {
-                        ArchiveLabel("نماد / موتور", true)
-                        for (minuteIndex in 0 until ArchiveTimePolicy.MINUTE_COUNT) {
-                            Box(
-                                Modifier.width(14.dp).height(28.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (minuteIndex % 15 == 0 || minuteIndex == ArchiveTimePolicy.MINUTE_COUNT - 1) {
-                                    Text(
-                                        minuteLabel(minuteIndex),
-                                        color = ArchiveMuted,
-                                        fontSize = 6.sp,
-                                        textAlign = TextAlign.Center,
-                                        maxLines = 1
-                                    )
+                        Row(
+                            Modifier.background(ArchivePanel).padding(vertical = 0.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (tableRows != null) {
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                    Box(Modifier.width(tableWidth)) {
+                                        FlowTableHeader(viewMode.showsMidColumns, fixedHeight = unifiedRowHeight)
+                                    }
                                 }
+                            } else {
+                                ArchiveLabel("نماد / موتور", true)
                             }
-                        }
-                    }
-                    symbols.forEach { symbol ->
-                        visibleArchiveEngineTypes(viewMode).forEach { engineType ->
-                            val rowLabel = when (engineType) {
-                                ArchiveEngineType.FLOW_SHORT -> "جریان سفارش کوتاه"
-                                ArchiveEngineType.FLOW_MID -> "جریان سفارش میانی"
-                                ArchiveEngineType.SMART_MONEY_SHORT -> "پول هوشمند کوتاه"
-                                ArchiveEngineType.SMART_MONEY_MID -> "پول هوشمند میانی"
-                            }
-                            val byMinute = remember(symbol, engineType) { symbol.minutes.associateBy { it.minuteIndex } }
                             Row(
-                                Modifier.background(ArchiveBackground).padding(vertical = 1.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                Modifier.height(unifiedRowHeight),
+                                verticalAlignment = Alignment.Bottom
                             ) {
-                                ArchiveLabel("${symbol.symbol}  •  $rowLabel", false)
                                 for (minuteIndex in 0 until ArchiveTimePolicy.MINUTE_COUNT) {
-                                    val minute = byMinute[minuteIndex]
-                                    val data = minute?.dataFor(engineType)
-                                    ArchiveMinuteCell(
-                                        data = data,
-                                        onClick = {
-                                            selected = SelectedArchiveCell(
-                                                symbol = symbol.symbol,
-                                                engineLabel = rowLabel,
-                                                minuteIndex = minuteIndex,
-                                                data = data
+                                    Box(
+                                        Modifier.width(10.dp).height(28.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (minuteIndex % 15 == 0 || minuteIndex == ArchiveTimePolicy.MINUTE_COUNT - 1) {
+                                            Text(
+                                                minuteLabel(minuteIndex),
+                                                color = ArchiveMuted,
+                                                fontSize = 6.sp,
+                                                textAlign = TextAlign.Center,
+                                                maxLines = 1
                                             )
                                         }
-                                    )
+                                    }
                                 }
                             }
                         }
-                        Spacer(Modifier.fillMaxWidth().height(3.dp).background(ArchiveGrid))
+                        var rowOrdinal = 0
+                        symbols.forEach { symbol ->
+                            visibleArchiveEngineTypes(viewMode).forEach { engineType ->
+                                val rowLabel = when (engineType) {
+                                    ArchiveEngineType.FLOW_SHORT -> "جریان سفارش کوتاه"
+                                    ArchiveEngineType.FLOW_MID -> "جریان سفارش میانی"
+                                    ArchiveEngineType.SMART_MONEY_SHORT -> "پول هوشمند کوتاه"
+                                    ArchiveEngineType.SMART_MONEY_MID -> "پول هوشمند میانی"
+                                }
+                                val byMinute = remember(symbol, engineType) { symbol.minutes.associateBy { it.minuteIndex } }
+                                val rowHeight = if (tableRows != null) unifiedRowHeight else 24.dp
+                                Row(
+                                    Modifier.background(ArchiveBackground),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (tableRows != null) {
+                                        val rowType = engineType.toOrderFlowRowType()
+                                        val tableRow = tableRowsByKey[symbol.insCode to rowType]
+                                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                                            Box(Modifier.width(tableWidth)) {
+                                                if (tableRow != null) {
+                                                    FlowTableLine(
+                                                        tableRow,
+                                                        viewMode.showsMidColumns,
+                                                        rowOrdinal % 2 == 1,
+                                                        fixedHeight = rowHeight
+                                                    )
+                                                } else {
+                                                    Spacer(Modifier.width(tableWidth).height(rowHeight))
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        ArchiveLabel("${symbol.symbol}  •  $rowLabel", false, height = rowHeight)
+                                    }
+                                    Row(
+                                        Modifier.height(rowHeight),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        for (minuteIndex in 0 until ArchiveTimePolicy.MINUTE_COUNT) {
+                                            val minute = byMinute[minuteIndex]
+                                            val data = minute?.dataFor(engineType)
+                                            ArchiveMinuteCell(
+                                                data = data,
+                                                rowHeight = rowHeight,
+                                                onClick = {
+                                                    selected = SelectedArchiveCell(
+                                                        symbol = symbol.symbol,
+                                                        engineLabel = rowLabel,
+                                                        minuteIndex = minuteIndex,
+                                                        data = data
+                                                    )
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                                rowOrdinal++
+                            }
+                            Spacer(Modifier.fillMaxWidth().height(3.dp).background(ArchiveGrid))
+                        }
                     }
                 }
             }
@@ -210,23 +261,29 @@ private data class SelectedArchiveCell(
 )
 
 @Composable
-private fun ArchiveLabel(text: String, header: Boolean) {
-    Box(
-        Modifier.width(178.dp).height(28.dp).padding(horizontal = 4.dp),
-        contentAlignment = Alignment.CenterStart
-    ) {
-        Text(
-            text,
-            color = if (header) ArchiveText else ArchiveMuted,
-            fontSize = if (header) 9.sp else 8.sp,
-            fontWeight = if (header) FontWeight.Bold else FontWeight.Normal,
-            maxLines = 1
-        )
+private fun ArchiveLabel(text: String, header: Boolean, height: Dp = 28.dp) {
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+        Box(
+            Modifier.width(178.dp).height(height).padding(horizontal = 4.dp),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            Text(
+                text,
+                color = if (header) ArchiveText else ArchiveMuted,
+                fontSize = if (header) 9.sp else 8.sp,
+                fontWeight = if (header) FontWeight.Bold else FontWeight.Normal,
+                maxLines = 1
+            )
+        }
     }
 }
 
 @Composable
-private fun ArchiveMinuteCell(data: ArchiveEngineMinuteData?, onClick: () -> Unit) {
+private fun ArchiveMinuteCell(
+    data: ArchiveEngineMinuteData?,
+    rowHeight: Dp,
+    onClick: () -> Unit
+) {
     val presentation = data?.let {
         archiveCellPresentation(
             buyScore = it.buyMaxScore,
@@ -239,25 +296,28 @@ private fun ArchiveMinuteCell(data: ArchiveEngineMinuteData?, onClick: () -> Uni
     }
     val buyColor = data?.let { archiveSignalColor(ArchiveBuy, it.buyMaxScore, it.buyCount) } ?: ArchiveBuy
     val sellColor = data?.let { archiveSignalColor(ArchiveSell, it.sellMaxAbsScore, it.sellCount) } ?: ArchiveSell
-    Row(
-        Modifier.padding(horizontal = 0.5.dp, vertical = 2.dp)
-            .width(13.dp).height(20.dp)
-            .clip(RoundedCornerShape(2.dp))
-            .background(ArchiveGrid)
-            .clickable(onClick = onClick)
+    Box(
+        Modifier.width(10.dp).height(rowHeight).clickable(onClick = onClick),
+        contentAlignment = Alignment.CenterStart
     ) {
-        when {
-            presentation == null || (!presentation.hasBuy && !presentation.hasSell) ->
-                Spacer(Modifier.weight(1f).height(20.dp))
-            presentation.hasBuy && !presentation.hasSell ->
-                Box(Modifier.weight(1f).height(20.dp).background(buyColor))
-            !presentation.hasBuy && presentation.hasSell ->
-                Box(Modifier.weight(1f).height(20.dp).background(sellColor))
-            else -> {
-                val leftColor = if (presentation.leftIsBuy) buyColor else sellColor
-                val rightColor = if (presentation.leftIsBuy) sellColor else buyColor
-                Box(Modifier.weight(presentation.leftWeight.toFloat()).height(20.dp).background(leftColor))
-                Box(Modifier.weight(presentation.rightWeight.toFloat()).height(20.dp).background(rightColor))
+        Row(
+            Modifier.width(9.dp).height(11.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(Color(0xFFEBEDF0))
+        ) {
+            when {
+                presentation == null || (!presentation.hasBuy && !presentation.hasSell) ->
+                    Spacer(Modifier.weight(1f).height(11.dp))
+                presentation.hasBuy && !presentation.hasSell ->
+                    Box(Modifier.weight(1f).height(11.dp).background(buyColor))
+                !presentation.hasBuy && presentation.hasSell ->
+                    Box(Modifier.weight(1f).height(11.dp).background(sellColor))
+                else -> {
+                    val leftColor = if (presentation.leftIsBuy) buyColor else sellColor
+                    val rightColor = if (presentation.leftIsBuy) sellColor else buyColor
+                    Box(Modifier.weight(presentation.leftWeight.toFloat()).height(11.dp).background(leftColor))
+                    Box(Modifier.weight(presentation.rightWeight.toFloat()).height(11.dp).background(rightColor))
+                }
             }
         }
     }
@@ -273,6 +333,13 @@ private fun archiveSignalColor(base: Color, score: Double, count: Long): Color {
     }
     return Color(hex)
 }
+private fun ArchiveEngineType.toOrderFlowRowType(): OrderFlowRowType = when (this) {
+    ArchiveEngineType.FLOW_SHORT -> OrderFlowRowType.FLOW_SHORT
+    ArchiveEngineType.FLOW_MID -> OrderFlowRowType.FLOW_MID
+    ArchiveEngineType.SMART_MONEY_SHORT -> OrderFlowRowType.SMART_MONEY_SHORT
+    ArchiveEngineType.SMART_MONEY_MID -> OrderFlowRowType.SMART_MONEY_MID
+}
+
 private fun ArchiveMinuteBlock.dataFor(type: ArchiveEngineType): ArchiveEngineMinuteData? = when (type) {
     ArchiveEngineType.FLOW_SHORT -> flowShort
     ArchiveEngineType.FLOW_MID -> flowMid
@@ -283,23 +350,32 @@ private fun ArchiveMinuteBlock.dataFor(type: ArchiveEngineType): ArchiveEngineMi
 @Composable
 private fun ArchiveCellDetails(cell: SelectedArchiveCell, onDismiss: () -> Unit) {
     val data = cell.data
+    val averagePrice = data?.averagePrice?.takeIf { it.isFinite() && it > 0.0 }
+    val lastPrice = data?.lastPrice?.takeIf { it.isFinite() && it > 0.0 } ?: averagePrice
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("${cell.symbol}  •  ${cell.engineLabel}", fontSize = 15.sp) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Text("زمان: ${minuteLabel(cell.minuteIndex)}", color = ArchiveMuted, fontSize = 12.sp)
-                if (data == null) {
-                    Text("در این دقیقه داده‌ای برای این موتور ثبت نشده است.", color = ArchiveMuted, fontSize = 12.sp)
+                if (averagePrice != null) {
+                    Text("میانگین قیمت: ${formatArchivePrice(averagePrice)}", color = ArchiveText, fontSize = 12.sp)
+                }
+                if (lastPrice != null && lastPrice != averagePrice) {
+                    Text("آخرین قیمت: ${formatArchivePrice(lastPrice)}", color = ArchiveText, fontSize = 12.sp)
+                }
+                if (averagePrice == null && lastPrice == null) {
+                    Text("قیمت: —", color = ArchiveText, fontSize = 12.sp)
+                }
+                if (data == null || (data.buyMaxScore <= 0.3 && data.sellMaxAbsScore <= 0.3)) {
+                    Text("بدون سیگنال", color = ArchiveMuted, fontSize = 12.sp)
                 } else {
-                    Text("امتیاز بیشینه خرید: ${formatArchiveScore(data.buyMaxScore)}", color = ArchiveBuy, fontSize = 12.sp)
-                    Text("تعداد سیگنال خرید: ${data.buyCount}", color = ArchiveText, fontSize = 12.sp)
-                    Text("امتیاز بیشینه فروش: ${formatArchiveScore(data.sellMaxAbsScore)}", color = ArchiveSell, fontSize = 12.sp)
-                    Text("تعداد سیگنال فروش: ${data.sellCount}", color = ArchiveText, fontSize = 12.sp)
-                    Text("قیمت اولین مشاهده: ${formatArchivePrice(data.firstPrice)}", color = ArchiveText, fontSize = 12.sp)
-                    Text("قیمت آخرین مشاهده: ${formatArchivePrice(data.lastPrice)}", color = ArchiveText, fontSize = 12.sp)
-                    Text("کمترین قیمت: ${formatArchivePrice(data.minPrice)}", color = ArchiveText, fontSize = 12.sp)
-                    Text("بیشترین قیمت: ${formatArchivePrice(data.maxPrice)}", color = ArchiveText, fontSize = 12.sp)
+                    if (data.buyMaxScore > 0.3) {
+                        Text("خرید: ${formatArchiveScore(data.buyMaxScore)} (${data.buyCount} بار)", color = ArchiveBuy, fontSize = 12.sp)
+                    }
+                    if (data.sellMaxAbsScore > 0.3) {
+                        Text("فروش: ${formatArchiveScore(data.sellMaxAbsScore)} (${data.sellCount} بار)", color = ArchiveSell, fontSize = 12.sp)
+                    }
                 }
             }
         },

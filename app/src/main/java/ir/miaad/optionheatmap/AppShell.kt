@@ -268,7 +268,9 @@ private fun CompactTsetmcStatusBar(snapshots: List<MonitorSymbolSnapshot>) {
     } ?: "--:--:--"
 
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
+        modifier = Modifier.fillMaxWidth()
+            .background(MonitorColors.Light)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(

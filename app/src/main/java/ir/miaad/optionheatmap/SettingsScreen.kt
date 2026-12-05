@@ -32,6 +32,7 @@ import java.util.Locale
 fun SettingsScreen(
     settings: AppSettings,
     notificationStatus: AlertNotificationStatus,
+    onExportDiagnostic: () -> Unit,
     onOpenNotificationSettings: () -> Unit,
     onOpenCalendar: () -> Unit,
     onSave: (AppSettings) -> Unit,
@@ -78,6 +79,9 @@ fun SettingsScreen(
         }
         Button(onClick = onOpenCalendar, modifier = Modifier.fillMaxWidth()) {
             Text("تقویم تعطیلات")
+        }
+        Button(onClick = onExportDiagnostic, modifier = Modifier.fillMaxWidth()) {
+            Text("ذخیره گزارش تشخیصی")
         }
         TabRow(selectedTabIndex = tab) {
             labels.forEachIndexed { i, label -> Tab(selected = tab == i, onClick = { tab = i }, text = { Text(label, fontSize = 10.sp) }) }

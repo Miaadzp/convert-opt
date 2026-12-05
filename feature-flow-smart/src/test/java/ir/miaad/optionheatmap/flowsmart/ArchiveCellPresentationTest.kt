@@ -35,7 +35,7 @@ class ArchiveCellPresentationTest {
     }
 
     @Test fun intensityMatchesWebV29SixtyFortyFormula() {
-        assertEquals(0.6, archiveSignalIntensity(10.0, 1), 0.000001)
+        assertEquals(0.7, archiveSignalIntensity(10.0, 1), 0.000001)
         assertEquals(0.4, archiveSignalIntensity(0.0, 4), 0.000001)
         assertEquals(1.0, archiveSignalIntensity(10.0, 4), 0.000001)
         assertEquals(0.1, archiveSignalIntensity(0.0, 1), 0.000001)

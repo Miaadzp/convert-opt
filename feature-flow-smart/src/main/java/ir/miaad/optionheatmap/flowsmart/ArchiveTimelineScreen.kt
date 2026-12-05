@@ -20,6 +20,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,8 +40,10 @@ import ir.miaad.optionheatmap.core.archive.ArchiveDayBlocks
 import ir.miaad.optionheatmap.core.archive.ArchiveEngineMinuteData
 import ir.miaad.optionheatmap.core.archive.ArchiveEngineType
 import ir.miaad.optionheatmap.core.archive.ArchiveHistoryReader
+import ir.miaad.optionheatmap.core.archive.ArchiveReadRepository
 import ir.miaad.optionheatmap.core.archive.ArchiveMinuteBlock
 import ir.miaad.optionheatmap.core.archive.ArchiveTimePolicy
+import ir.miaad.optionheatmap.core.data.WatchlistItem
 import java.util.Locale
 
 private val ArchiveBackground = Color(0xFF1F2630)
@@ -49,24 +53,61 @@ private val ArchiveText = Color(0xFFE6EAF0)
 private val ArchiveMuted = Color(0xFF8A94A3)
 private val ArchiveBuy = Color(0xFF2EBB84)
 private val ArchiveSell = Color(0xFFF2475F)
+private const val TODAY_REFRESH_INTERVAL_MS = 10_000L
+
+internal fun visibleArchiveEngineTypes(viewMode: OrderFlowViewMode): List<ArchiveEngineType> =
+    if (viewMode == OrderFlowViewMode.SHORT) {
+        listOf(ArchiveEngineType.FLOW_SHORT, ArchiveEngineType.SMART_MONEY_SHORT)
+    } else {
+        listOf(
+            ArchiveEngineType.FLOW_MID,
+            ArchiveEngineType.FLOW_SHORT,
+            ArchiveEngineType.SMART_MONEY_SHORT,
+            ArchiveEngineType.SMART_MONEY_MID
+        )
+    }
 
 @Composable
-internal fun ArchiveTimelineScreen(dayKey: String, database: ArchiveDatabase) {
+internal fun ArchiveTimelineScreen(
+    dayKey: String?,
+    database: ArchiveDatabase,
+    watchlist: List<WatchlistItem>,
+    viewMode: OrderFlowViewMode
+) {
     var day by remember(dayKey) { mutableStateOf<ArchiveDayBlocks?>(null) }
     var loading by remember(dayKey) { mutableStateOf(true) }
     var error by remember(dayKey) { mutableStateOf<String?>(null) }
     var selected by remember { mutableStateOf<SelectedArchiveCell?>(null) }
 
-    LaunchedEffect(dayKey, database) {
-        loading = true
-        error = null
-        try {
-            day = ArchiveHistoryReader(database).readArchiveDay(dayKey)
-            if (day == null) error = "برای این تاریخ داده آرشیوی قابل‌نمایش وجود ندارد."
-        } catch (failure: Exception) {
-            error = failure.message ?: "خواندن آرشیو ناموفق بود."
-        } finally {
-            loading = false
+    LaunchedEffect(dayKey, database, watchlist) {
+        val reader = ArchiveReadRepository(database)
+        if (dayKey == null) {
+            while (true) {
+                try {
+                    day = reader.readToday(watchlist)
+                    error = null
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    error = failure.message ?: "خواندن اطلاعات امروز ناموفق بود."
+                } finally {
+                    loading = false
+                }
+                delay(TODAY_REFRESH_INTERVAL_MS)
+            }
+        } else {
+            loading = true
+            error = null
+            try {
+                day = reader.readArchiveDay(dayKey)
+                if (day == null) error = "برای این تاریخ داده آرشیوی قابل‌نمایش وجود ندارد."
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                error = failure.message ?: "خواندن آرشیو ناموفق بود."
+            } finally {
+                loading = false
+            }
         }
     }
 
@@ -75,7 +116,7 @@ internal fun ArchiveTimelineScreen(dayKey: String, database: ArchiveDatabase) {
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Text(
-            "تایم‌لاین آرشیو  •  $dayKey  •  ${ArchiveTimePolicy.MINUTE_COUNT} دقیقه",
+            "${if (dayKey == null) "تایم‌لاین امروز" else "تایم‌لاین آرشیو"}  •  ${day?.dayKey.orEmpty()}  •  ${ArchiveTimePolicy.MINUTE_COUNT} دقیقه",
             color = ArchiveText,
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
@@ -89,7 +130,7 @@ internal fun ArchiveTimelineScreen(dayKey: String, database: ArchiveDatabase) {
                 Text(error.orEmpty(), color = ArchiveMuted, fontSize = 12.sp)
             }
             day?.symbols.isNullOrEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("برای این روز نمادی در آرشیو ثبت نشده است.", color = ArchiveMuted, fontSize = 12.sp)
+                Text(if (dayKey == null) "نماد فعالی برای نمایش امروز وجود ندارد." else "برای این روز نمادی در آرشیو ثبت نشده است.", color = ArchiveMuted, fontSize = 12.sp)
             }
             else -> {
                 val symbols = day!!.symbols
@@ -119,7 +160,7 @@ internal fun ArchiveTimelineScreen(dayKey: String, database: ArchiveDatabase) {
                         }
                     }
                     symbols.forEach { symbol ->
-                        ArchiveEngineType.entries.forEach { engineType ->
+                        visibleArchiveEngineTypes(viewMode).forEach { engineType ->
                             val rowLabel = when (engineType) {
                                 ArchiveEngineType.FLOW_SHORT -> "جریان سفارش کوتاه"
                                 ArchiveEngineType.FLOW_MID -> "جریان سفارش میانی"

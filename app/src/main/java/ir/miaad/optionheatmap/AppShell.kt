@@ -236,8 +236,8 @@ private fun CompactStatusLabel(
         color = color,
         fontSize = 9.sp,
         textAlign = TextAlign.Center,
-        maxLines = 1,
-        softWrap = false,
+        maxLines = 2,
+        softWrap = true,
         overflow = TextOverflow.Visible
     )
 }

@@ -229,15 +229,20 @@ private fun CompactStatusLabel(
     text: String,
     color: androidx.compose.ui.graphics.Color,
     modifier: Modifier = Modifier,
+    fontSizeSp: Int = 9,
+    lineHeightSp: Int = 11,
+    maxLines: Int = 2,
+    softWrap: Boolean = true,
 ) {
     Text(
         text = text,
         modifier = modifier,
         color = color,
-        fontSize = 9.sp,
+        fontSize = fontSizeSp.sp,
+        lineHeight = lineHeightSp.sp,
         textAlign = TextAlign.Center,
-        maxLines = 2,
-        softWrap = true,
+        maxLines = maxLines,
+        softWrap = softWrap,
         overflow = TextOverflow.Visible
     )
 }
@@ -292,12 +297,12 @@ private fun CompactTsetmcStatusBar(snapshots: List<MonitorSymbolSnapshot>) {
 
     Row(
         modifier = Modifier.fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 3.dp)
+            .padding(horizontal = 8.dp, vertical = 2.dp)
             .background(
                 color = androidx.compose.ui.graphics.Color(0xFF102A43),
                 shape = RoundedCornerShape(8.dp)
             )
-            .padding(horizontal = 8.dp, vertical = 3.dp),
+            .padding(horizontal = 8.dp, vertical = 1.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         CompactStatusLabel(
@@ -316,11 +321,19 @@ private fun CompactTsetmcStatusBar(snapshots: List<MonitorSymbolSnapshot>) {
         ) {
             CompactStatusLabel(
                 text = "◷ $timeLabel",
-                color = androidx.compose.ui.graphics.Color(0xFF8CC8FF)
+                color = androidx.compose.ui.graphics.Color(0xFF8CC8FF),
+                fontSizeSp = 7,
+                lineHeightSp = 7,
+                maxLines = 1,
+                softWrap = false
             )
             CompactStatusLabel(
                 text = trafficLabel,
-                color = androidx.compose.ui.graphics.Color(0xFFD6E6F5)
+                color = androidx.compose.ui.graphics.Color(0xFFD6E6F5),
+                fontSizeSp = 7,
+                lineHeightSp = 7,
+                maxLines = 1,
+                softWrap = false
             )
         }
     }

@@ -371,7 +371,7 @@ internal fun FlowTableHeader(showMid: Boolean, fixedHeight: Dp? = null) {
 }
 
 @Composable
-internal fun FlowTableLine(row: FlowTableRow, showMid: Boolean, striped: Boolean, fixedHeight: Dp? = null) {
+internal fun FlowTableLine(row: FlowTableRow, showMid: Boolean, striped: Boolean, fixedHeight: Dp? = null, showSymbol: Boolean = true) {
     val shortScore = when (row.type) {
         OrderFlowRowType.FLOW_SHORT -> row.flowShortResult?.metrics?.score
         OrderFlowRowType.SMART_MONEY_SHORT -> row.smartMoneyShortResult?.metrics?.score
@@ -432,7 +432,7 @@ internal fun FlowTableLine(row: FlowTableRow, showMid: Boolean, striped: Boolean
     }
 
     FlowTableRowLayout(background = if (striped) FlowColors.Light else FlowColors.Dark, fixedHeight = fixedHeight) {
-        ValueCell(row.symbol, 90, FlowColors.TextMain, true)
+        ValueCell(if (showSymbol) row.symbol else "", 90, FlowColors.TextMain, true)
         ValueCell(row.type.label(), 120, FlowColors.TextDim)
         ValueCell(price?.let(::formatPrice) ?: "—", 90)
         ValueCell(shortScore?.let(::formatScore) ?: "—", 100, shortScoreColor, true)
@@ -490,7 +490,7 @@ private fun ValueCell(text: String, width: Int, color: Color = FlowColors.TextMa
 @Composable
 private fun MetricCell(text: String, width: Int) {
     Box(Modifier.width(width.dp).padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
-        Text(text, color = FlowColors.TextMain, fontSize = 9.sp, textAlign = TextAlign.Center, maxLines = 2)
+        Text(text, color = FlowColors.TextMain, fontSize = 8.sp, textAlign = TextAlign.Center, maxLines = 2)
     }
 }
 

@@ -155,6 +155,32 @@ class FlowTablePresentationTest {
         assertSame(smartMidBefore, smartMidState.value)
     }
 
+    @Test fun smartMoneyShortModeKeepsEnabledWatchlistOrder() {
+        val rows = projectSmartMoneyTableRows(watchlist, SmartMoneyViewMode.SHORT, smartShorts, smartMids)
+        assertEquals(listOf("B", "A"), rows.map { it.insCode })
+        assertSame(smartShortB, rows[0].shortResult)
+        assertSame(smartShortA, rows[1].shortResult)
+        assertTrue(rows.all { it.midResult == null })
+    }
+
+    @Test fun smartMoneyMidModeKeepsEnabledWatchlistOrder() {
+        val rows = projectSmartMoneyTableRows(watchlist, SmartMoneyViewMode.MID, smartShorts, smartMids)
+        assertEquals(listOf("B", "A"), rows.map { it.insCode })
+        assertSame(smartMidB, rows[0].midResult)
+        assertSame(smartMidA, rows[1].midResult)
+        assertTrue(rows.all { it.shortResult == null })
+    }
+
+    @Test fun smartMoneyProjectionRejectsMismatchedInstrumentIdentity() {
+        val rows = projectSmartMoneyTableRows(
+            watchlist,
+            SmartMoneyViewMode.SHORT,
+            mapOf("B" to smartShort("OTHER", "نمادب")),
+            smartMids
+        )
+        assertTrue(rows.first { it.insCode == "B" }.shortResult == null)
+    }
+
     private fun project(mode: OrderFlowViewMode) = projectFlowTableRows(watchlist, mode, flowShorts, flowMids, smartShorts, smartMids)
     private fun flowShort(code: String, symbol: String) = FlowEngineResult(symbol, code, 100L, 120.0, 500.0, FlowEngineMetrics(1.0, 0.1, 0.2, 0.3, 10.0, 0.4, 0.5, 0.6, 2.5, "خرید کوتاه", 1.0, 2.0, 3.0, 4.0))
     private fun flowMid(code: String, symbol: String) = FlowMidResult(symbol, code, 100L, 120.0, FlowMidMetrics(3.2, "خرید میانی", 1.0, 2.0, 2, 3, 0.4, 4))

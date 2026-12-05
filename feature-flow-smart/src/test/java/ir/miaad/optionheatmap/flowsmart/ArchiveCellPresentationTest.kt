@@ -2,7 +2,6 @@ package ir.miaad.optionheatmap.flowsmart
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ArchiveCellPresentationTest {
@@ -17,8 +16,8 @@ class ArchiveCellPresentationTest {
         )
 
         assertFalse(cell.leftIsBuy)
-        assertEquals(80.0, cell.leftWeight, 0.0)
-        assertEquals(20.0, cell.rightWeight, 0.0)
+        assertEquals(75.0, cell.leftWeight, 0.0)
+        assertEquals(25.0, cell.rightWeight, 0.0)
     }
 
     @Test fun splitWidthUsesTheSameTwentyFiveToSeventyFivePercentClampAsWeb() {

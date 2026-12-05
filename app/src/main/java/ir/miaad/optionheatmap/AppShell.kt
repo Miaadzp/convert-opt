@@ -3,9 +3,6 @@ package ir.miaad.optionheatmap
 import android.content.Intent
 import android.provider.Settings
 import ir.miaad.optionheatmap.core.alerts.AlertCenter
-import ir.miaad.optionheatmap.core.calendar.WorkCalendarRepository
-import ir.miaad.optionheatmap.core.network.ConnectionRecoveryController
-import ir.miaad.optionheatmap.core.network.ConnectionRecoveryPhase
 import ir.miaad.optionheatmap.core.data.WatchlistRepository
 import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
 import androidx.compose.foundation.background
@@ -34,7 +31,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -66,7 +62,6 @@ import ir.miaad.optionheatmap.flowsmart.FlowOrderScreen
 import ir.miaad.optionheatmap.flowsmart.OrderFlowViewMode
 import ir.miaad.optionheatmap.flowsmart.SmartMoneyHelpScreen
 import ir.miaad.optionheatmap.monitoroption.QueueState
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -89,7 +84,6 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var appResumed by remember { mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) }
-    var marketClockTick by remember { mutableLongStateOf(System.currentTimeMillis()) }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
@@ -106,56 +100,9 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
     val alerts by AlertCenter.visibleAlerts.collectAsStateWithLifecycle()
     val history by AlertCenter.history.collectAsStateWithLifecycle()
     val snapshots by MonitorDataStore.snapshots.collectAsStateWithLifecycle()
-    val connectionStatus by ConnectionRecoveryController.status.collectAsStateWithLifecycle()
-    val calendarState by WorkCalendarRepository.state.collectAsStateWithLifecycle()
     val watchlist by WatchlistRepository.items.collectAsStateWithLifecycle()
     val notificationStatus = remember(context, appResumed) { AlertNotificationManager.status(context) }
     val rows = remember(snapshots) { snapshots.map { it.toMonitorRow() } }
-    val latestDataUpdateMs = remember(snapshots) {
-        snapshots.flatMap { snapshot ->
-            listOfNotNull(
-                snapshot.infoHealth.lastSuccessMs,
-                snapshot.priceHealth.lastSuccessMs,
-                snapshot.bestHealth.lastSuccessMs
-            )
-        }.maxOrNull()
-    }
-    val latestDataUpdateText = remember(latestDataUpdateMs) {
-        latestDataUpdateMs?.let { timestamp ->
-            SimpleDateFormat("HH:mm:ss", Locale.US).apply {
-                timeZone = TimeZone.getTimeZone("Asia/Tehran")
-            }.format(Date(timestamp))
-        } ?: "—"
-    }
-    val connectionLabel = when (connectionStatus.phase) {
-        ConnectionRecoveryPhase.CONNECTED, ConnectionRecoveryPhase.RECOVERED -> "متصل"
-        ConnectionRecoveryPhase.DEVICE_OFFLINE -> "بدون اینترنت"
-        ConnectionRecoveryPhase.VERIFYING, ConnectionRecoveryPhase.RETRYING -> "در حال اتصال"
-        ConnectionRecoveryPhase.STARTING -> "اتصال..."
-        ConnectionRecoveryPhase.STOPPED -> "خاموش"
-    }
-    val connectionConnected = connectionStatus.phase == ConnectionRecoveryPhase.CONNECTED ||
-        connectionStatus.phase == ConnectionRecoveryPhase.RECOVERED
-    val (marketLabel, marketOpen) = remember(marketClockTick, calendarState) {
-        val currentJalaliDate = WorkCalendarRepository.currentJalaliDate()
-        val hasCurrentYearCalendar = calendarState.officialHolidays.any {
-            it.startsWith("${currentJalaliDate.year}/")
-        }
-        val label = when {
-            !hasCurrentYearCalendar -> "تقویم؟"
-            !WorkCalendarRepository.isTradingDay(currentJalaliDate) -> "تعطیل"
-            WorkCalendarRepository.isMarketWindowOpen() -> "بازار"
-            else -> "خارج ساعت"
-        }
-        label to (label == "بازار")
-    }
-
-    LaunchedEffect(appResumed) {
-        while (appResumed) {
-            marketClockTick = System.currentTimeMillis()
-            delay(10_000L)
-        }
-    }
 
     LaunchedEffect(settings.visibleAlertCount) {
         AlertCenter.setVisibleLimit(settings.visibleAlertCount)
@@ -209,11 +156,6 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
                             watchlistOpen -> WatchlistScreen(items = watchlist, onClose = { watchlistOpen = false })
                             tab == 0 -> MonitorScreen(
                                 rows = rows,
-                                connectionLabel = connectionLabel,
-                                connectionConnected = connectionConnected,
-                                marketLabel = marketLabel,
-                                marketOpen = marketOpen,
-                                lastUpdateLabel = latestDataUpdateText,
                                 alerts = alerts,
                                 alertFontSp = settings.alertFontSp,
                                 animationDurationMs = settings.alertAnimationDurationMs,

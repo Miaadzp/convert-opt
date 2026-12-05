@@ -22,7 +22,7 @@ internal fun archiveCellPresentation(
     val sellStrength = kotlin.math.abs(sellScore)
     val total = buyStrength + sellStrength
     val leftWeight = if (total > 0.0 && total.isFinite()) {
-        (maxOf(buyStrength, sellStrength) / total * 100.0).roundToInt().coerceIn(25, 75).toDouble()
+        (maxOf(buyStrength, sellStrength) / total * 100.0).let { kotlin.math.round(it).toInt() }.coerceIn(25, 75).toDouble()
     } else {
         50.0
     }
@@ -43,5 +43,3 @@ internal fun archiveSignalIntensity(score: Double, count: Long): Double {
     val countStrength = (effectiveCount.toDouble() / 4.0).coerceIn(0.0, 1.0)
     return 0.6 * scoreStrength + 0.4 * countStrength
 }
-
-private fun Double.roundToInt(): Int = kotlin.math.roundToInt(this)

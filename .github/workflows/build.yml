@@ -2,7 +2,7 @@ name: Build APK
 
 on:
   push:
-    branches: [ main, lewis ]
+    branches: [ main, lewis, ui/compact-tsetmc-status ]
   workflow_dispatch:
 
 jobs:

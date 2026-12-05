@@ -79,6 +79,7 @@ fun FlowOrderScreen(
     }
     var helpExpanded by remember { mutableStateOf(false) }
     var selectedArchiveDayKey by remember { mutableStateOf<String?>(null) }
+    var showingTodayTimeline by remember { mutableStateOf(false) }
     var archiveDialogOpen by remember { mutableStateOf(false) }
     var archiveLoading by remember { mutableStateOf(false) }
     var archiveDates by remember { mutableStateOf<List<ArchiveDateOption>>(emptyList()) }
@@ -94,7 +95,9 @@ fun FlowOrderScreen(
             ViewModeChip("کوتاه و میانی", viewMode == OrderFlowViewMode.SHORT_AND_MID) { onViewModeChange(OrderFlowViewMode.SHORT_AND_MID) }
             ViewModeChip(if (helpExpanded) "بستن راهنما" else "راهنما", helpExpanded) { helpExpanded = !helpExpanded }
             if (selectedArchiveDayKey == null) {
+                ViewModeChip("امروز", showingTodayTimeline) { showingTodayTimeline = true }
                 ViewModeChip("آرشیو", false) {
+                    showingTodayTimeline = false
                     archiveDialogOpen = true
                     scope.launch {
                         archiveLoading = true
@@ -111,14 +114,32 @@ fun FlowOrderScreen(
                     }
                 }
             } else {
-                ViewModeChip("بازگشت به امروز", true) { selectedArchiveDayKey = null }
+                ViewModeChip("بازگشت به امروز", true) {
+                    selectedArchiveDayKey = null
+                    showingTodayTimeline = false
+                }
+            }
+            if (showingTodayTimeline && selectedArchiveDayKey == null) {
+                ViewModeChip("جدول زنده", false) { showingTodayTimeline = false }
             }
             Spacer(Modifier.weight(1f))
             Text("${watchlist.count { it.enabled }} نماد فعال", color = FlowColors.TextDim, fontSize = 11.sp)
         }
         if (helpExpanded) FlowOrderHelp()
         if (selectedArchiveDayKey != null) {
-            ArchiveTimelineScreen(dayKey = selectedArchiveDayKey!!, database = archiveDatabase)
+            ArchiveTimelineScreen(
+                dayKey = selectedArchiveDayKey,
+                database = archiveDatabase,
+                watchlist = watchlist,
+                viewMode = viewMode
+            )
+        } else if (showingTodayTimeline) {
+            ArchiveTimelineScreen(
+                dayKey = null,
+                database = archiveDatabase,
+                watchlist = watchlist,
+                viewMode = viewMode
+            )
         } else if (rows.isEmpty()) {
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                 Text("نماد فعالی در واچ‌لیست وجود ندارد", color = FlowColors.TextDim, fontSize = 13.sp)

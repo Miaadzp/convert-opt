@@ -92,6 +92,7 @@ fun FlowOrderScreen(
             ViewModeChip(if (helpExpanded) "بستن راهنما" else "راهنما", helpExpanded) { helpExpanded = !helpExpanded }
             if (selectedArchiveDayKey == null) {
                 ViewModeChip("آرشیو", false) {
+                    archiveDialogOpen = true
                     scope.launch {
                         archiveLoading = true
                         archiveLoadError = null

@@ -53,6 +53,8 @@ import ir.miaad.optionheatmap.core.service.DataSyncService
 import ir.miaad.optionheatmap.monitoroption.AlertHistoryScreen
 import ir.miaad.optionheatmap.core.monitor.DataFreshness
 import ir.miaad.optionheatmap.core.monitor.MonitorDataStore
+import ir.miaad.optionheatmap.core.network.ConnectionRecoveryController
+import ir.miaad.optionheatmap.core.network.ConnectionRecoveryPhase
 import ir.miaad.optionheatmap.core.monitor.MonitorSymbolSnapshot
 import ir.miaad.optionheatmap.core.monitor.QueueSide
 import ir.miaad.optionheatmap.monitoroption.MonitorColors
@@ -100,6 +102,8 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
     val alerts by AlertCenter.visibleAlerts.collectAsStateWithLifecycle()
     val history by AlertCenter.history.collectAsStateWithLifecycle()
     val snapshots by MonitorDataStore.snapshots.collectAsStateWithLifecycle()
+    val headerState by MonitorDataStore.headerState.collectAsStateWithLifecycle()
+    val connectionStatus by ConnectionRecoveryController.status.collectAsStateWithLifecycle()
     val watchlist by WatchlistRepository.items.collectAsStateWithLifecycle()
     val notificationStatus = remember(context, appResumed) { AlertNotificationManager.status(context) }
     val rows = remember(snapshots) { snapshots.map { it.toMonitorRow() } }
@@ -157,6 +161,11 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
                             tab == 0 -> MonitorScreen(
                                 rows = rows,
                                 alerts = alerts,
+                                isConnected = connectionStatus.phase == ConnectionRecoveryPhase.CONNECTED ||
+                                    connectionStatus.phase == ConnectionRecoveryPhase.RECOVERED,
+                                isTradingDay = headerState.isTradingDay,
+                                isMarketWindowOpen = headerState.isMarketWindowOpen,
+                                lastEndpointUpdateMs = headerState.lastSuccessfulEndpointAtMs,
                                 alertFontSp = settings.alertFontSp,
                                 animationDurationMs = settings.alertAnimationDurationMs,
                                 timerActive = appResumed && !settingsOpen && !historyOpen,

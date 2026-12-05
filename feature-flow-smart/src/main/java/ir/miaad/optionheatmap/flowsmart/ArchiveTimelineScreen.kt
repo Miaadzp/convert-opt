@@ -186,8 +186,18 @@ private fun ArchiveLabel(text: String, header: Boolean) {
 
 @Composable
 private fun ArchiveMinuteCell(data: ArchiveEngineMinuteData?, onClick: () -> Unit) {
-    val buyAlpha = data?.let { signalAlpha(it.buyMaxScore, it.buyCount) } ?: 0f
-    val sellAlpha = data?.let { signalAlpha(it.sellMaxAbsScore, it.sellCount) } ?: 0f
+    val presentation = data?.let {
+        archiveCellPresentation(
+            buyScore = it.buyMaxScore,
+            sellScore = it.sellMaxAbsScore,
+            buyCount = it.buyCount,
+            sellCount = it.sellCount,
+            firstBuyAtMs = it.firstBuyAtMs,
+            firstSellAtMs = it.firstSellAtMs
+        )
+    }
+    val buyColor = data?.let { archiveSignalColor(ArchiveBuy, it.buyMaxScore, it.buyCount) } ?: ArchiveBuy
+    val sellColor = data?.let { archiveSignalColor(ArchiveSell, it.sellMaxAbsScore, it.sellCount) } ?: ArchiveSell
     Row(
         Modifier.padding(horizontal = 0.5.dp, vertical = 2.dp)
             .width(13.dp).height(20.dp)
@@ -195,25 +205,27 @@ private fun ArchiveMinuteCell(data: ArchiveEngineMinuteData?, onClick: () -> Uni
             .background(ArchiveGrid)
             .clickable(onClick = onClick)
     ) {
-        if (buyAlpha > 0f) {
-            Box(Modifier.weight(1f).height(20.dp).background(ArchiveBuy.copy(alpha = buyAlpha)))
-        }
-        if (sellAlpha > 0f) {
-            Box(Modifier.weight(1f).height(20.dp).background(ArchiveSell.copy(alpha = sellAlpha)))
-        }
-        if (buyAlpha == 0f && sellAlpha == 0f) {
+        if (presentation == null) {
             Spacer(Modifier.weight(1f).height(20.dp))
+        } else {
+            val leftColor = if (presentation.leftIsBuy) buyColor else sellColor
+            val rightColor = if (presentation.leftIsBuy) sellColor else buyColor
+            Box(Modifier.weight(presentation.leftWeight.toFloat()).height(20.dp).background(leftColor))
+            Box(Modifier.weight(presentation.rightWeight.toFloat()).height(20.dp).background(rightColor))
         }
     }
 }
 
-private fun signalAlpha(score: Double, count: Long): Float {
-    if (!score.isFinite() || count <= 0L) return 0f
-    val scoreStrength = (kotlin.math.abs(score) / 5.0).coerceIn(0.12, 1.0)
-    val countStrength = (count.toDouble() / 5.0).coerceIn(0.12, 1.0)
-    return (0.25 + 0.75 * maxOf(scoreStrength, countStrength)).toFloat()
+private fun archiveSignalColor(base: Color, score: Double, count: Long): Color {
+    val intensity = archiveSignalIntensity(score, count)
+    val hex = when {
+        intensity < 0.25 -> if (base == ArchiveBuy) 0xFFC6F6D5 else 0xFFFED7D7
+        intensity < 0.5 -> if (base == ArchiveBuy) 0xFF9AE6B4 else 0xFFFC8181
+        intensity < 0.75 -> if (base == ArchiveBuy) 0xFF48BB78 else 0xFFE53E3E
+        else -> if (base == ArchiveBuy) 0xFF276749 else 0xFF9B2C2C
+    }
+    return Color(hex)
 }
-
 private fun ArchiveMinuteBlock.dataFor(type: ArchiveEngineType): ArchiveEngineMinuteData? = when (type) {
     ArchiveEngineType.FLOW_SHORT -> flowShort
     ArchiveEngineType.FLOW_MID -> flowMid

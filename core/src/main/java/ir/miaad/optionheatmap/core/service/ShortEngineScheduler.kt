@@ -308,8 +308,8 @@ class ShortEngineScheduler(
     }
 
     /**
-     * Retries the exact same observation IDs until the pair is durably accepted
-     * or the coroutine is cancelled. Backoff is capped to avoid a hot retry loop.
+     * Retries the exact same observation IDs at most three times.
+     * A persistent storage failure is logged and skipped so market polling can continue.
      */
     private suspend fun enqueueObservationPair(
         engineName: String,
@@ -317,7 +317,8 @@ class ShortEngineScheduler(
         enqueue: suspend () -> List<ir.miaad.optionheatmap.core.archive.ArchiveEnqueueResult>
     ) {
         var retryDelayMs = INITIAL_ENQUEUE_RETRY_DELAY_MS
-        while (true) {
+        repeat(MAX_ENQUEUE_ATTEMPTS) { attemptIndex ->
+            val attempt = attemptIndex + 1
             try {
                 val results = enqueue()
                 val accepted = results.all {
@@ -337,15 +338,20 @@ class ShortEngineScheduler(
                     )
                     return
                 }
+                if (attempt == MAX_ENQUEUE_ATTEMPTS) {
+                    DiagnosticLog.e(
+                        "OH-ArchiveOutbox",
+                        "Observation pair skipped after $attempt attempts due to outbox capacity engine=$engineName results=$results day=${snapshot.day.dayKey}"
+                    )
+                    return
+                }
                 DiagnosticLog.w(
                     "OH-ArchiveOutbox",
-                    "Observation pair waiting for outbox capacity engine=$engineName results=$results"
+                    "Observation pair waiting for outbox capacity engine=$engineName attempt=$attempt/$MAX_ENQUEUE_ATTEMPTS results=$results"
                 )
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (invalid: IllegalArgumentException) {
-                // Invalid observations/snapshots are deterministic failures; retrying
-                // the same immutable pair cannot make them valid.
                 DiagnosticLog.e(
                     "OH-ArchiveOutbox",
                     "Observation pair rejected due to invalid payload engine=$engineName day=${snapshot.day.dayKey}",
@@ -353,9 +359,17 @@ class ShortEngineScheduler(
                 )
                 return
             } catch (error: Exception) {
+                if (attempt == MAX_ENQUEUE_ATTEMPTS) {
+                    DiagnosticLog.e(
+                        "OH-ArchiveOutbox",
+                        "Observation pair skipped after $attempt attempts; monitoring continues engine=$engineName",
+                        error
+                    )
+                    return
+                }
                 DiagnosticLog.e(
                     "OH-ArchiveOutbox",
-                    "Observation pair enqueue failed; retrying same IDs engine=$engineName",
+                    "Observation pair enqueue failed; retrying same IDs engine=$engineName attempt=$attempt/$MAX_ENQUEUE_ATTEMPTS",
                     error
                 )
             }
@@ -371,6 +385,7 @@ class ShortEngineScheduler(
     private companion object {
         const val DEFAULT_WORKER_COUNT = 3
         const val NANOS_PER_MILLI = 1_000_000L
+        const val MAX_ENQUEUE_ATTEMPTS = 3
         const val INITIAL_ENQUEUE_RETRY_DELAY_MS = 1_000L
         const val MAX_ENQUEUE_RETRY_DELAY_MS = 30_000L
     }

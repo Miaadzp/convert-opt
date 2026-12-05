@@ -3,11 +3,14 @@ package ir.miaad.optionheatmap
 import android.content.Intent
 import android.provider.Settings
 import ir.miaad.optionheatmap.core.alerts.AlertCenter
+import ir.miaad.optionheatmap.core.calendar.WorkCalendarRepository
 import ir.miaad.optionheatmap.core.data.WatchlistRepository
 import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -222,6 +225,25 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
 }
 
 @Composable
+private fun CompactStatusLabel(
+    text: String,
+    color: androidx.compose.ui.graphics.Color,
+    modifier: Modifier = Modifier,
+    maxLines: Int = 2
+) {
+    Text(
+        text = text,
+        modifier = modifier,
+        color = color,
+        fontSize = 10.sp,
+        textAlign = TextAlign.Center,
+        maxLines = maxLines,
+        softWrap = true,
+        overflow = TextOverflow.Ellipsis
+    )
+}
+
+@Composable
 private fun CompactTsetmcStatusBar(snapshots: List<MonitorSymbolSnapshot>) {
     val connection by ConnectionRecoveryController.status.collectAsStateWithLifecycle()
     var clockMs by remember { mutableStateOf(System.currentTimeMillis()) }
@@ -267,42 +289,59 @@ private fun CompactTsetmcStatusBar(snapshots: List<MonitorSymbolSnapshot>) {
         }.format(Date(timestamp))
     } ?: "--:--:--"
 
-    Row(
+    val marketColor = if (marketLabel == "بازار باز") {
+        MonitorColors.Accent
+    } else {
+        androidx.compose.ui.graphics.Color(0xFFFFD166)
+    }
+
+    BoxWithConstraints(
         modifier = Modifier.fillMaxWidth()
             .background(MonitorColors.Light)
-            .padding(horizontal = 8.dp, vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(horizontal = 8.dp, vertical = 4.dp)
     ) {
-        Text(
-            text = "● $connectionLabel",
-            modifier = Modifier.weight(1f),
-            color = connectionColor,
-            fontSize = 9.sp,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Clip
-        )
-        Text(
-            text = "● $marketLabel",
-            modifier = Modifier.weight(1.15f),
-            color = if (marketLabel == "بازار باز") MonitorColors.Accent else androidx.compose.ui.graphics.Color(0xFFFFD166),
-            fontSize = 9.sp,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Clip
-        )
-        Text(
-            text = "↻ $timeLabel",
-            modifier = Modifier.weight(1f),
-            color = MonitorColors.TextDim,
-            fontSize = 9.sp,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Clip
-        )
+        if (maxWidth < 380.dp) {
+            // Narrow phones: give the last-success time a full-width second row.
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CompactStatusLabel(
+                        text = "● $connectionLabel",
+                        color = connectionColor,
+                        modifier = Modifier.weight(1f)
+                    )
+                    CompactStatusLabel(
+                        text = "● $marketLabel",
+                        color = marketColor,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                CompactStatusLabel(
+                    text = "↻ $timeLabel",
+                    color = MonitorColors.TextDim,
+                    modifier = Modifier.fillMaxWidth(),
+                    maxLines = 1
+                )
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CompactStatusLabel(
+                    text = "● $connectionLabel",
+                    color = connectionColor,
+                    modifier = Modifier.weight(1f)
+                )
+                CompactStatusLabel(
+                    text = "● $marketLabel",
+                    color = marketColor,
+                    modifier = Modifier.weight(1.15f)
+                )
+                CompactStatusLabel(
+                    text = "↻ $timeLabel",
+                    color = MonitorColors.TextDim,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1
+                )
+            }
+        }
     }
 }
 

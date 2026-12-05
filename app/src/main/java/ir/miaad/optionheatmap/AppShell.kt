@@ -228,7 +228,6 @@ private fun CompactStatusLabel(
     text: String,
     color: androidx.compose.ui.graphics.Color,
     modifier: Modifier = Modifier,
-    maxLines: Int = 2
 ) {
     Text(
         text = text,
@@ -238,7 +237,7 @@ private fun CompactStatusLabel(
         textAlign = TextAlign.Center,
         maxLines = 1,
         softWrap = false,
-        overflow = TextOverflow.Clip
+        overflow = TextOverflow.Visible
     )
 }
 
@@ -264,9 +263,9 @@ private fun CompactTsetmcStatusBar(snapshots: List<MonitorSymbolSnapshot>) {
     val connectionLabel = when (connection.phase) {
         ConnectionRecoveryPhase.CONNECTED, ConnectionRecoveryPhase.RECOVERED -> "متصل"
         ConnectionRecoveryPhase.DEVICE_OFFLINE -> "اینترنت قطع"
-        ConnectionRecoveryPhase.RETRYING -> "اتصال مجدد"
-        ConnectionRecoveryPhase.STARTING, ConnectionRecoveryPhase.VERIFYING -> "در حال بررسی"
-        ConnectionRecoveryPhase.STOPPED -> "غیرفعال"
+        ConnectionRecoveryPhase.RETRYING -> "اتصال..."
+        ConnectionRecoveryPhase.STARTING, ConnectionRecoveryPhase.VERIFYING -> "بررسی..."
+        ConnectionRecoveryPhase.STOPPED -> "خاموش"
     }
     val connectionColor = when (connection.phase) {
         ConnectionRecoveryPhase.CONNECTED, ConnectionRecoveryPhase.RECOVERED -> MonitorColors.Accent

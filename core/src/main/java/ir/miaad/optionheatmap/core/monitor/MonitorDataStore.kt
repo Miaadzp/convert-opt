@@ -31,6 +31,12 @@ import java.time.ZonedDateTime
 
 enum class DataFreshness { WAITING, FRESH, STALE, ERROR }
 
+data class MarketHeaderState(
+    val lastSuccessfulEndpointAtMs: Long? = null,
+    val isTradingDay: Boolean = false,
+    val isMarketWindowOpen: Boolean = false
+)
+
 data class ApiHealth(
     val status: DataFreshness = DataFreshness.WAITING,
     val lastSuccessMs: Long? = null,
@@ -84,6 +90,8 @@ object MonitorDataStore {
     }
     private val mutableSnapshots = MutableStateFlow<List<MonitorSymbolSnapshot>>(emptyList())
     val snapshots: StateFlow<List<MonitorSymbolSnapshot>> = mutableSnapshots.asStateFlow()
+    private val mutableHeaderState = MutableStateFlow(MarketHeaderState())
+    val headerState: StateFlow<MarketHeaderState> = mutableHeaderState.asStateFlow()
 
     suspend fun updateAlertConfig(config: AlertConfig) {
         refreshMutex.withLock { monitors.values.forEach { it.updateConfig(config) } }
@@ -98,8 +106,14 @@ object MonitorDataStore {
 
     suspend fun refreshAll() {
         refreshMutex.withLock {
-            if (!WorkCalendarRepository.isTradingDay()) {
-                DiagnosticLog.i(TAG, "REFRESH_SKIPPED reason=non_trading_day")
+            val tradingDay = WorkCalendarRepository.isTradingDay()
+            val marketWindowOpen = tradingDay && WorkCalendarRepository.isMarketWindowOpen()
+            mutableHeaderState.value = mutableHeaderState.value.copy(
+                isTradingDay = tradingDay,
+                isMarketWindowOpen = marketWindowOpen
+            )
+            if (!tradingDay || !marketWindowOpen) {
+                DiagnosticLog.i(TAG, "REFRESH_SKIPPED reason=" + if (!tradingDay) "non_trading_day" else "outside_market_window")
                 return@withLock
             }
             synchronizeWatchlistLocked()
@@ -166,6 +180,18 @@ object MonitorDataStore {
 
         // Every attempt fetches all three endpoints afresh. Each successful endpoint is applied independently.
         val attempt = receiver.receive(cycleId, state.symbol, insCode, cycleStartedAtMs)
+        val successfulEndpointTimes = listOf(attempt.info, attempt.price, attempt.best)
+            .filter { it.success }
+            .map { it.finishedAtMs }
+        if (successfulEndpointTimes.isNotEmpty()) {
+            val latest = successfulEndpointTimes.maxOrNull()!!
+            mutableHeaderState.value = mutableHeaderState.value.copy(
+                lastSuccessfulEndpointAtMs = maxOf(
+                    mutableHeaderState.value.lastSuccessfulEndpointAtMs ?: 0L,
+                    latest
+                )
+            )
+        }
         ConnectionRecoveryController.reportMarketDataAttempt(
             listOf(
                 ConnectionEndpointStatus(attempt.info.success, attempt.info.httpCode, attempt.info.errorMessage),

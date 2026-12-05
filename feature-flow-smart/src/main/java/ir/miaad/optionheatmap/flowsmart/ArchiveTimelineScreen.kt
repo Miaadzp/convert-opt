@@ -1,0 +1,263 @@
+package ir.miaad.optionheatmap.flowsmart
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import ir.miaad.optionheatmap.core.archive.ArchiveDatabase
+import ir.miaad.optionheatmap.core.archive.ArchiveDayBlocks
+import ir.miaad.optionheatmap.core.archive.ArchiveEngineMinuteData
+import ir.miaad.optionheatmap.core.archive.ArchiveEngineType
+import ir.miaad.optionheatmap.core.archive.ArchiveHistoryReader
+import ir.miaad.optionheatmap.core.archive.ArchiveMinuteBlock
+import ir.miaad.optionheatmap.core.archive.ArchiveTimePolicy
+import java.util.Locale
+
+private val ArchiveBackground = Color(0xFF1F2630)
+private val ArchivePanel = Color(0xFF29313C)
+private val ArchiveGrid = Color(0xFF3A4452)
+private val ArchiveText = Color(0xFFE6EAF0)
+private val ArchiveMuted = Color(0xFF8A94A3)
+private val ArchiveBuy = Color(0xFF2EBB84)
+private val ArchiveSell = Color(0xFFF2475F)
+
+@Composable
+internal fun ArchiveTimelineScreen(dayKey: String, database: ArchiveDatabase) {
+    var day by remember(dayKey) { mutableStateOf<ArchiveDayBlocks?>(null) }
+    var loading by remember(dayKey) { mutableStateOf(true) }
+    var error by remember(dayKey) { mutableStateOf<String?>(null) }
+    var selected by remember { mutableStateOf<SelectedArchiveCell?>(null) }
+
+    LaunchedEffect(dayKey, database) {
+        loading = true
+        error = null
+        try {
+            day = ArchiveHistoryReader(database).readArchiveDay(dayKey)
+            if (day == null) error = "برای این تاریخ داده آرشیوی قابل‌نمایش وجود ندارد."
+        } catch (failure: Exception) {
+            error = failure.message ?: "خواندن آرشیو ناموفق بود."
+        } finally {
+            loading = false
+        }
+    }
+
+    Column(
+        Modifier.fillMaxSize().background(ArchiveBackground).padding(top = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            "تایم‌لاین آرشیو  •  $dayKey  •  ${ArchiveTimePolicy.MINUTE_COUNT} دقیقه",
+            color = ArchiveText,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 4.dp)
+        )
+        when {
+            loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("در حال خواندن آرشیو…", color = ArchiveMuted, fontSize = 12.sp)
+            }
+            error != null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(error.orEmpty(), color = ArchiveMuted, fontSize = 12.sp)
+            }
+            day?.symbols.isNullOrEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("برای این روز نمادی در آرشیو ثبت نشده است.", color = ArchiveMuted, fontSize = 12.sp)
+            }
+            else -> {
+                val symbols = day!!.symbols
+                Column(
+                    Modifier.fillMaxSize().horizontalScroll(rememberScrollState()).verticalScroll(rememberScrollState())
+                ) {
+                    Row(
+                        Modifier.background(ArchivePanel).padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ArchiveLabel("نماد / موتور", true)
+                        for (minuteIndex in 0 until ArchiveTimePolicy.MINUTE_COUNT) {
+                            Box(
+                                Modifier.width(14.dp).height(28.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (minuteIndex % 15 == 0 || minuteIndex == ArchiveTimePolicy.MINUTE_COUNT - 1) {
+                                    Text(
+                                        minuteLabel(minuteIndex),
+                                        color = ArchiveMuted,
+                                        fontSize = 6.sp,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    symbols.forEach { symbol ->
+                        ArchiveEngineType.entries.forEach { engineType ->
+                            val rowLabel = when (engineType) {
+                                ArchiveEngineType.FLOW_SHORT -> "جریان سفارش کوتاه"
+                                ArchiveEngineType.FLOW_MID -> "جریان سفارش میانی"
+                                ArchiveEngineType.SMART_MONEY_SHORT -> "پول هوشمند کوتاه"
+                                ArchiveEngineType.SMART_MONEY_MID -> "پول هوشمند میانی"
+                            }
+                            val byMinute = remember(symbol, engineType) { symbol.minutes.associateBy { it.minuteIndex } }
+                            Row(
+                                Modifier.background(ArchiveBackground).padding(vertical = 1.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                ArchiveLabel("${symbol.symbol}  •  $rowLabel", false)
+                                for (minuteIndex in 0 until ArchiveTimePolicy.MINUTE_COUNT) {
+                                    val minute = byMinute[minuteIndex]
+                                    val data = minute?.dataFor(engineType)
+                                    ArchiveMinuteCell(
+                                        data = data,
+                                        onClick = {
+                                            selected = SelectedArchiveCell(
+                                                symbol = symbol.symbol,
+                                                engineLabel = rowLabel,
+                                                minuteIndex = minuteIndex,
+                                                data = data
+                                            )
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.fillMaxWidth().height(3.dp).background(ArchiveGrid))
+                    }
+                }
+            }
+        }
+    }
+
+    selected?.let { cell ->
+        ArchiveCellDetails(cell = cell, onDismiss = { selected = null })
+    }
+}
+
+private data class SelectedArchiveCell(
+    val symbol: String,
+    val engineLabel: String,
+    val minuteIndex: Int,
+    val data: ArchiveEngineMinuteData?
+)
+
+@Composable
+private fun ArchiveLabel(text: String, header: Boolean) {
+    Box(
+        Modifier.width(178.dp).height(28.dp).padding(horizontal = 4.dp),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Text(
+            text,
+            color = if (header) ArchiveText else ArchiveMuted,
+            fontSize = if (header) 9.sp else 8.sp,
+            fontWeight = if (header) FontWeight.Bold else FontWeight.Normal,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun ArchiveMinuteCell(data: ArchiveEngineMinuteData?, onClick: () -> Unit) {
+    val buyAlpha = data?.let { signalAlpha(it.buyMaxScore, it.buyCount) } ?: 0f
+    val sellAlpha = data?.let { signalAlpha(it.sellMaxAbsScore, it.sellCount) } ?: 0f
+    Row(
+        Modifier.padding(horizontal = 0.5.dp, vertical = 2.dp)
+            .width(13.dp).height(20.dp)
+            .clip(RoundedCornerShape(2.dp))
+            .background(ArchiveGrid)
+            .clickable(onClick = onClick)
+    ) {
+        if (buyAlpha > 0f) {
+            Box(Modifier.weight(1f).height(20.dp).background(ArchiveBuy.copy(alpha = buyAlpha)))
+        }
+        if (sellAlpha > 0f) {
+            Box(Modifier.weight(1f).height(20.dp).background(ArchiveSell.copy(alpha = sellAlpha)))
+        }
+        if (buyAlpha == 0f && sellAlpha == 0f) {
+            Spacer(Modifier.weight(1f).height(20.dp))
+        }
+    }
+}
+
+private fun signalAlpha(score: Double, count: Long): Float {
+    if (!score.isFinite() || count <= 0L) return 0f
+    val scoreStrength = (kotlin.math.abs(score) / 5.0).coerceIn(0.12, 1.0)
+    val countStrength = (count.toDouble() / 5.0).coerceIn(0.12, 1.0)
+    return (0.25 + 0.75 * maxOf(scoreStrength, countStrength)).toFloat()
+}
+
+private fun ArchiveMinuteBlock.dataFor(type: ArchiveEngineType): ArchiveEngineMinuteData? = when (type) {
+    ArchiveEngineType.FLOW_SHORT -> flowShort
+    ArchiveEngineType.FLOW_MID -> flowMid
+    ArchiveEngineType.SMART_MONEY_SHORT -> smartMoneyShort
+    ArchiveEngineType.SMART_MONEY_MID -> smartMoneyMid
+}
+
+@Composable
+private fun ArchiveCellDetails(cell: SelectedArchiveCell, onDismiss: () -> Unit) {
+    val data = cell.data
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("${cell.symbol}  •  ${cell.engineLabel}", fontSize = 15.sp) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Text("زمان: ${minuteLabel(cell.minuteIndex)}", color = ArchiveMuted, fontSize = 12.sp)
+                if (data == null) {
+                    Text("در این دقیقه داده‌ای برای این موتور ثبت نشده است.", color = ArchiveMuted, fontSize = 12.sp)
+                } else {
+                    Text("امتیاز بیشینه خرید: ${formatArchiveScore(data.buyMaxScore)}", color = ArchiveBuy, fontSize = 12.sp)
+                    Text("تعداد سیگنال خرید: ${data.buyCount}", color = ArchiveText, fontSize = 12.sp)
+                    Text("امتیاز بیشینه فروش: ${formatArchiveScore(data.sellMaxAbsScore)}", color = ArchiveSell, fontSize = 12.sp)
+                    Text("تعداد سیگنال فروش: ${data.sellCount}", color = ArchiveText, fontSize = 12.sp)
+                    Text("قیمت اولین مشاهده: ${formatArchivePrice(data.firstPrice)}", color = ArchiveText, fontSize = 12.sp)
+                    Text("قیمت آخرین مشاهده: ${formatArchivePrice(data.lastPrice)}", color = ArchiveText, fontSize = 12.sp)
+                    Text("کمترین قیمت: ${formatArchivePrice(data.minPrice)}", color = ArchiveText, fontSize = 12.sp)
+                    Text("بیشترین قیمت: ${formatArchivePrice(data.maxPrice)}", color = ArchiveText, fontSize = 12.sp)
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("بستن") } },
+        containerColor = ArchivePanel,
+        titleContentColor = ArchiveText,
+        textContentColor = ArchiveText
+    )
+}
+
+private fun minuteLabel(index: Int): String {
+    val total = ArchiveTimePolicy.MARKET_START_MINUTE + index
+    return String.format(Locale.US, "%02d:%02d", total / 60, total % 60)
+}
+
+private fun formatArchivePrice(value: Double?): String =
+    value?.takeIf { it.isFinite() }?.let { String.format(Locale.US, "%,.0f", it) } ?: "—"
+
+private fun formatArchiveScore(value: Double): String =
+    if (value.isFinite()) String.format(Locale.US, "%.2f", value) else "—"

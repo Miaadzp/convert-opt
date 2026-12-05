@@ -291,7 +291,7 @@ private fun ArchiveGroupRowLabel(symbol: String?, rowLabel: String, height: Dp) 
             Modifier.width(178.dp).height(height).padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(Modifier.width(66.dp), contentAlignment = Alignment.CenterStart) {
+            Box(Modifier.width(62.dp), contentAlignment = Alignment.CenterStart) {
                 if (symbol != null) {
                     Text(symbol, color = ArchiveText, fontSize = 8.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                 }

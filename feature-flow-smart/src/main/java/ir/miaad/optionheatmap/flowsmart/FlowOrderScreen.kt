@@ -41,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ir.miaad.optionheatmap.core.data.WatchlistItem
@@ -79,7 +80,6 @@ fun FlowOrderScreen(
     }
     var helpExpanded by remember { mutableStateOf(false) }
     var selectedArchiveDayKey by remember { mutableStateOf<String?>(null) }
-    var showingTodayTimeline by remember { mutableStateOf(false) }
     var archiveDialogOpen by remember { mutableStateOf(false) }
     var archiveLoading by remember { mutableStateOf(false) }
     var archiveDates by remember { mutableStateOf<List<ArchiveDateOption>>(emptyList()) }
@@ -95,9 +95,8 @@ fun FlowOrderScreen(
             ViewModeChip("کوتاه و میانی", viewMode == OrderFlowViewMode.SHORT_AND_MID) { onViewModeChange(OrderFlowViewMode.SHORT_AND_MID) }
             ViewModeChip(if (helpExpanded) "بستن راهنما" else "راهنما", helpExpanded) { helpExpanded = !helpExpanded }
             if (selectedArchiveDayKey == null) {
-                ViewModeChip("امروز", showingTodayTimeline) { showingTodayTimeline = true }
+                ViewModeChip("امروز", true) { selectedArchiveDayKey = null }
                 ViewModeChip("آرشیو", false) {
-                    showingTodayTimeline = false
                     archiveDialogOpen = true
                     scope.launch {
                         archiveLoading = true
@@ -116,11 +115,7 @@ fun FlowOrderScreen(
             } else {
                 ViewModeChip("بازگشت به امروز", true) {
                     selectedArchiveDayKey = null
-                    showingTodayTimeline = false
                 }
-            }
-            if (showingTodayTimeline && selectedArchiveDayKey == null) {
-                ViewModeChip("جدول زنده", false) { showingTodayTimeline = false }
             }
             Spacer(Modifier.weight(1f))
             Text("${watchlist.count { it.enabled }} نماد فعال", color = FlowColors.TextDim, fontSize = 11.sp)
@@ -133,29 +128,14 @@ fun FlowOrderScreen(
                 watchlist = watchlist,
                 viewMode = viewMode
             )
-        } else if (showingTodayTimeline) {
+        } else {
             ArchiveTimelineScreen(
                 dayKey = null,
                 database = archiveDatabase,
                 watchlist = watchlist,
-                viewMode = viewMode
+                viewMode = viewMode,
+                tableRows = rows
             )
-        } else if (rows.isEmpty()) {
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                Text("نماد فعالی در واچ‌لیست وجود ندارد", color = FlowColors.TextDim, fontSize = 13.sp)
-            }
-        } else {
-            Column(
-                Modifier.weight(1f).horizontalScroll(rememberScrollState()).verticalScroll(rememberScrollState())
-                    .requiredWidth((if (viewMode.showsMidColumns) TABLE_WIDTH_COMBINED_DP else TABLE_WIDTH_SHORT_DP).dp)
-            ) {
-                FlowTableHeader(viewMode.showsMidColumns)
-                Spacer(Modifier.fillMaxWidth().height(1.dp).background(FlowColors.Neutral))
-                rows.forEachIndexed { index, row ->
-                    FlowTableLine(row, viewMode.showsMidColumns, index % 2 == 1)
-                    Spacer(Modifier.fillMaxWidth().height(1.dp).background(FlowColors.Light))
-                }
-            }
         }
     }
 
@@ -374,8 +354,8 @@ private fun ViewModeChip(text: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun FlowTableHeader(showMid: Boolean) {
-    FlowTableRowLayout(background = FlowColors.Light) {
+internal fun FlowTableHeader(showMid: Boolean, fixedHeight: Dp? = null) {
+    FlowTableRowLayout(background = FlowColors.Light, fixedHeight = fixedHeight) {
         HeaderCell("نماد", 90)
         HeaderCell("نوع ردیف", 120)
         HeaderCell("قیمت", 90)
@@ -391,7 +371,7 @@ private fun FlowTableHeader(showMid: Boolean) {
 }
 
 @Composable
-private fun FlowTableLine(row: FlowTableRow, showMid: Boolean, striped: Boolean) {
+internal fun FlowTableLine(row: FlowTableRow, showMid: Boolean, striped: Boolean, fixedHeight: Dp? = null) {
     val shortScore = when (row.type) {
         OrderFlowRowType.FLOW_SHORT -> row.flowShortResult?.metrics?.score
         OrderFlowRowType.SMART_MONEY_SHORT -> row.smartMoneyShortResult?.metrics?.score
@@ -451,7 +431,7 @@ private fun FlowTableLine(row: FlowTableRow, showMid: Boolean, striped: Boolean)
         else -> null
     }
 
-    FlowTableRowLayout(background = if (striped) FlowColors.Light else FlowColors.Dark) {
+    FlowTableRowLayout(background = if (striped) FlowColors.Light else FlowColors.Dark, fixedHeight = fixedHeight) {
         ValueCell(row.symbol, 90, FlowColors.TextMain, true)
         ValueCell(row.type.label(), 120, FlowColors.TextDim)
         ValueCell(price?.let(::formatPrice) ?: "—", 90)
@@ -480,8 +460,17 @@ private fun SignalTone.color(): Color = when (this) {
 }
 
 @Composable
-private fun FlowTableRowLayout(background: Color, content: @Composable RowScope.() -> Unit) {
-    Row(Modifier.fillMaxWidth().background(background).padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically, content = content)
+private fun FlowTableRowLayout(
+    background: Color,
+    fixedHeight: Dp? = null,
+    content: @Composable RowScope.() -> Unit
+) {
+    val rowModifier = Modifier.fillMaxWidth().background(background)
+    Row(
+        if (fixedHeight == null) rowModifier.padding(vertical = 7.dp) else rowModifier.height(fixedHeight),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content
+    )
 }
 
 @Composable

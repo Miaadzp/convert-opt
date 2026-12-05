@@ -70,6 +70,8 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.time.Instant
+import java.time.ZoneId
 
 private const val DIAG_TAG = "OH-DIAG-UI"
 private val TAB_TITLES = listOf("رصد صف", "آپشن", "جریان سفارش", "پول هوشمند")
@@ -229,9 +231,11 @@ private fun CompactTsetmcStatusBar(snapshots: List<MonitorSymbolSnapshot>) {
         }
     }
 
+    val tehranNow = Instant.ofEpochMilli(clockMs).atZone(ZoneId.of("Asia/Tehran"))
+    val tradingDate = WorkCalendarRepository.jalaliDateAt(clockMs)
     val marketLabel = when {
-        WorkCalendarRepository.isMarketWindowOpen() -> "بازار باز"
-        WorkCalendarRepository.isTradingDay() -> "خارج از ساعت"
+        WorkCalendarRepository.isMarketWindowOpen(tehranNow) -> "بازار باز"
+        WorkCalendarRepository.isTradingDay(tradingDate) -> "خارج از ساعت"
         else -> "تعطیل"
     }
     val connectionLabel = when (connection.phase) {

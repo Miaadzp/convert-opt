@@ -45,6 +45,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ir.miaad.optionheatmap.core.data.WatchlistItem
 import ir.miaad.optionheatmap.core.monitor.ShortEngineRegistry
+import ir.miaad.optionheatmap.flowsmart.SmartMoneyViewMode
+import ir.miaad.optionheatmap.flowsmart.SmartMoneyTableRow
+import ir.miaad.optionheatmap.flowsmart.projectSmartMoneyTableRows
 import java.util.Locale
 
 private object FlowColors {
@@ -165,17 +168,150 @@ fun FlowOrderScreen(
 }
 
 @Composable
-fun SmartMoneyHelpScreen(viewMode: OrderFlowViewMode, onViewModeChange: (OrderFlowViewMode) -> Unit) {
+fun SmartMoneyTableScreen(
+    watchlist: List<WatchlistItem>,
+    viewMode: SmartMoneyViewMode,
+    onViewModeChange: (SmartMoneyViewMode) -> Unit
+) {
+    val shortResults by ShortEngineRegistry.smartMoney.results.collectAsState()
+    val midResults by ShortEngineRegistry.smartMoneyMid.results.collectAsState()
+    val rows = remember(watchlist, viewMode, shortResults, midResults) {
+        projectSmartMoneyTableRows(watchlist, viewMode, shortResults, midResults)
+    }
     var helpExpanded by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().background(FlowColors.Dark).padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val tableWidth = if (viewMode == SmartMoneyViewMode.SHORT) 1_030 else 810
+
+    Column(
+        Modifier.fillMaxSize().background(FlowColors.Dark).padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
         Text("ردپای پول هوشمند", color = FlowColors.TextMain, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            ViewModeChip("کوتاه", viewMode == OrderFlowViewMode.SHORT) { onViewModeChange(OrderFlowViewMode.SHORT) }
-            ViewModeChip("کوتاه و میانی", viewMode == OrderFlowViewMode.SHORT_AND_MID) { onViewModeChange(OrderFlowViewMode.SHORT_AND_MID) }
+            ViewModeChip("کوتاه", viewMode == SmartMoneyViewMode.SHORT) { onViewModeChange(SmartMoneyViewMode.SHORT) }
+            ViewModeChip("میانی", viewMode == SmartMoneyViewMode.MID) { onViewModeChange(SmartMoneyViewMode.MID) }
             ViewModeChip(if (helpExpanded) "بستن راهنما" else "راهنما", helpExpanded) { helpExpanded = !helpExpanded }
         }
         if (helpExpanded) SmartMoneyHelp()
-        Text("جدول مستقل پول هوشمند در مرحله ۶ پیاده‌سازی می‌شود.", color = FlowColors.TextDim, fontSize = 13.sp)
+        Text("${rows.size} نماد فعال", color = FlowColors.TextDim, fontSize = 11.sp)
+        if (rows.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("نماد فعالی در واچ‌لیست وجود ندارد", color = FlowColors.TextDim, fontSize = 13.sp)
+            }
+        } else {
+            Column(
+                Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
+            ) {
+                Column(Modifier.horizontalScroll(rememberScrollState()).width(tableWidth.dp)) {
+                    SmartMoneyTableHeader(viewMode)
+                    rows.forEachIndexed { index, row ->
+                        SmartMoneyTableLine(row, viewMode, index % 2 == 1)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmartMoneyTableHeader(viewMode: SmartMoneyViewMode) {
+    FlowTableRowLayout(background = FlowColors.Light) {
+        HeaderCell("قیمت", 85)
+        HeaderCell(if (viewMode == SmartMoneyViewMode.SHORT) "امتیاز" else "امتیاز میانی", 90)
+        HeaderCell("سیگنال", 100)
+        if (viewMode == SmartMoneyViewMode.SHORT) {
+            HeaderCell("صف", 85)
+            HeaderCell("جذب", 75)
+            HeaderCell("قدرت", 75)
+            HeaderCell("خالص حقیقی", 100)
+            HeaderCell("خالص حقوقی", 100)
+            HeaderCell("نشانه", 230)
+        } else {
+            HeaderCell("حقیقی ۶۰د", 100)
+            HeaderCell("حقوقی ۶۰د", 100)
+            HeaderCell("قدرت ۳۰د", 85)
+            HeaderCell("VOI ۳۰د", 85)
+            HeaderCell("نمونه‌ها", 75)
+        }
+        HeaderCell("نماد", 90)
+    }
+}
+
+@Composable
+private fun SmartMoneyTableLine(row: SmartMoneyTableRow, viewMode: SmartMoneyViewMode, striped: Boolean) {
+    val short = row.shortResult
+    val mid = row.midResult
+    val score = if (viewMode == SmartMoneyViewMode.SHORT) short?.metrics?.score else mid?.metrics?.score
+    val bias = if (viewMode == SmartMoneyViewMode.SHORT) short?.metrics?.bias else mid?.metrics?.bias
+    val tone = if (viewMode == SmartMoneyViewMode.SHORT) {
+        shortSignalTone(OrderFlowRowType.SMART_MONEY_SHORT, score)
+    } else {
+        midSignalTone(score)
+    }
+    val signalColor = if (score?.isFinite() == true && !bias.isNullOrBlank()) tone.color() else FlowColors.TextDim
+
+    FlowTableRowLayout(background = if (striped) FlowColors.Light else FlowColors.Dark) {
+        val price = if (viewMode == SmartMoneyViewMode.SHORT) short?.price else mid?.price
+        ValueCell(price?.let(::formatPrice) ?: "—", 85)
+        ValueCell(score?.let(::formatScore) ?: "—", 90, if (score?.isFinite() == true) tone.color() else FlowColors.TextDim, true)
+        ValueCell(bias ?: "—", 100, signalColor)
+
+        if (viewMode == SmartMoneyViewMode.SHORT) {
+            val m = short?.metrics
+            val queueColor = when (m?.queueReal) {
+                "صف خرید" -> FlowColors.Up
+                "صف فروش" -> FlowColors.Down
+                else -> FlowColors.TextDim
+            }
+            val signs = buildList {
+                if ((m?.absScore ?: 0.0) >= 1.5) add("جذب")
+                if (m?.support == true) add("حمایت")
+                if (m?.resist == true) add("مقاومت")
+                if ((m?.power ?: 0.0) >= 1.7) add("خریدار قوی")
+                if ((m?.power ?: 0.0) > 0.0 && (m?.power ?: 0.0) <= 0.6) add("فروشنده قوی")
+                if ((m?.legNet ?: 0.0) > 0.0 && (m?.indNet ?: 0.0) > 0.0) add("هم‌جهت")
+                if ((m?.legNet ?: 0.0) < 0.0 && (m?.indNet ?: 0.0) < 0.0) add("هم‌جهت−")
+            }.joinToString(" · ").ifBlank { "—" }
+            ValueCell(m?.queueReal ?: "—", 85, queueColor)
+            ValueCell(m?.absScore?.let { formatDecimal(it, 1) } ?: "—", 75)
+            val powerColor = when {
+                (m?.power ?: 0.0) >= 1.5 -> FlowColors.Up
+                (m?.power ?: 1.0) > 0.0 && (m?.power ?: 1.0) < 0.7 -> FlowColors.Down
+                else -> FlowColors.TextMain
+            }
+            ValueCell(m?.power?.let { formatDecimal(it, 1) + "×" } ?: "—", 75, powerColor)
+            ValueCell(m?.indNet?.let(::formatCompact) ?: "—", 100, when {
+                (m?.indNet ?: 0.0) > 0.0 -> FlowColors.Up
+                (m?.indNet ?: 0.0) < 0.0 -> FlowColors.Down
+                else -> FlowColors.TextMain
+            })
+            ValueCell(m?.legNet?.let(::formatCompact) ?: "—", 100, when {
+                (m?.legNet ?: 0.0) > 0.0 -> FlowColors.Up
+                (m?.legNet ?: 0.0) < 0.0 -> FlowColors.Down
+                else -> FlowColors.TextMain
+            })
+            MetricCell(signs, 230)
+        } else {
+            val m = mid?.metrics
+            ValueCell(m?.ind60?.let(::formatCompact) ?: "—", 100, when {
+                (m?.ind60 ?: 0.0) > 0.0 -> FlowColors.Up
+                (m?.ind60 ?: 0.0) < 0.0 -> FlowColors.Down
+                else -> FlowColors.TextMain
+            })
+            ValueCell(m?.leg60?.let(::formatCompact) ?: "—", 100, when {
+                (m?.leg60 ?: 0.0) > 0.0 -> FlowColors.Up
+                (m?.leg60 ?: 0.0) < 0.0 -> FlowColors.Down
+                else -> FlowColors.TextMain
+            })
+            val powerColor = when {
+                (m?.power30 ?: 0.0) >= 1.5 -> FlowColors.Up
+                (m?.power30 ?: 1.0) > 0.0 && (m?.power30 ?: 1.0) < 0.7 -> FlowColors.Down
+                else -> FlowColors.TextMain
+            }
+            ValueCell(m?.power30?.let { formatDecimal(it, 1) + "×" } ?: "—", 85, powerColor)
+            ValueCell(m?.voi30?.let { formatDecimal(it * 100.0, 0) + "%" } ?: "—", 85)
+            ValueCell(m?.samples?.toString() ?: "—", 75)
+        }
+        ValueCell(row.symbol, 90, FlowColors.TextMain, true)
     }
 }
 

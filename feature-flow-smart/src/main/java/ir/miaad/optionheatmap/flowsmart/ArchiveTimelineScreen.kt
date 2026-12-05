@@ -165,7 +165,7 @@ internal fun ArchiveTimelineScreen(
                             ) {
                                 for (minuteIndex in 0 until ArchiveTimePolicy.MINUTE_COUNT) {
                                     Box(
-                                        Modifier.width(10.dp).height(28.dp),
+                                        Modifier.width(10.dp).height(18.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         if (minuteIndex % 15 == 0 || minuteIndex == ArchiveTimePolicy.MINUTE_COUNT - 1) {
@@ -265,7 +265,7 @@ private data class SelectedArchiveCell(
 )
 
 @Composable
-private fun ArchiveLabel(text: String, header: Boolean, height: Dp = 28.dp, width: Dp = 178.dp) {
+private fun ArchiveLabel(text: String, header: Boolean, height: Dp = 24.dp, width: Dp = 178.dp) {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         Box(
             Modifier.width(width).height(height).padding(horizontal = 3.dp),

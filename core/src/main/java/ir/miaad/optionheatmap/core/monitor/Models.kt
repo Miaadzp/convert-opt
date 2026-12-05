@@ -39,7 +39,8 @@ data class PriceInfo(
     val lastTrade: Double,
     val yesterday: Double,
     val totalVolume: Double,
-    val cEtaval: String? = null
+    val cEtaval: String? = null,
+    val lastTradeAtMs: Long? = null
 )
 
 data class MonitorInput(

@@ -272,16 +272,10 @@ private fun CompactTsetmcStatusBar(snapshots: List<MonitorSymbolSnapshot>) {
         ConnectionRecoveryPhase.DEVICE_OFFLINE, ConnectionRecoveryPhase.RETRYING -> androidx.compose.ui.graphics.Color(0xFFFFB74D)
         else -> MonitorColors.TextDim
     }
-    val lastSuccessfulEndpointMs = snapshots
-        .flatMap { snapshot ->
-            listOfNotNull(
-                snapshot.infoHealth.lastSuccessMs,
-                snapshot.priceHealth.lastSuccessMs,
-                snapshot.bestHealth.lastSuccessMs
-            )
-        }
+    val lastTradeTimestampMs = snapshots
+        .mapNotNull { it.price?.lastTradeAtMs }
         .maxOrNull()
-    val timeLabel = lastSuccessfulEndpointMs?.let { timestamp ->
+    val timeLabel = lastTradeTimestampMs?.let { timestamp ->
         SimpleDateFormat("HH:mm:ss", Locale.US).apply {
             timeZone = TimeZone.getTimeZone("Asia/Tehran")
         }.format(Date(timestamp))

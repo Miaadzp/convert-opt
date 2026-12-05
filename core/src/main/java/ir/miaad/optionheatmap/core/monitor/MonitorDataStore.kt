@@ -1,6 +1,7 @@
 package ir.miaad.optionheatmap.core.monitor
 
 import android.content.Context
+import android.content.SharedPreferences
 import ir.miaad.optionheatmap.core.data.MarketDataReceiver
 import ir.miaad.optionheatmap.core.data.successfulData
 import ir.miaad.optionheatmap.core.data.ApiAttemptStatus
@@ -84,9 +85,13 @@ object MonitorDataStore {
     private val receiver = MarketDataReceiver(repository)
     private val refreshMutex = Mutex()
     private val symbolSemaphore = Semaphore(15)
+    private var headerPreferences: SharedPreferences? = null
 
     fun initialize(context: Context) {
         MarketCycleStore.initialize(context)
+        headerPreferences = context.applicationContext.getSharedPreferences("market_header_status", Context.MODE_PRIVATE)
+        val savedAt = headerPreferences?.getLong("last_successful_endpoint_at_ms", 0L) ?: 0L
+        if (savedAt > 0L) mutableHeaderState.value = mutableHeaderState.value.copy(lastSuccessfulEndpointAtMs = savedAt)
     }
     private val mutableSnapshots = MutableStateFlow<List<MonitorSymbolSnapshot>>(emptyList())
     val snapshots: StateFlow<List<MonitorSymbolSnapshot>> = mutableSnapshots.asStateFlow()
@@ -112,8 +117,8 @@ object MonitorDataStore {
                 isTradingDay = tradingDay,
                 isMarketWindowOpen = marketWindowOpen
             )
-            if (!tradingDay || !marketWindowOpen) {
-                DiagnosticLog.i(TAG, "REFRESH_SKIPPED reason=" + if (!tradingDay) "non_trading_day" else "outside_market_window")
+            if (!tradingDay) {
+                DiagnosticLog.i(TAG, "REFRESH_SKIPPED reason=non_trading_day")
                 return@withLock
             }
             synchronizeWatchlistLocked()
@@ -185,12 +190,9 @@ object MonitorDataStore {
             .map { it.finishedAtMs }
         if (successfulEndpointTimes.isNotEmpty()) {
             val latest = successfulEndpointTimes.maxOrNull()!!
-            mutableHeaderState.value = mutableHeaderState.value.copy(
-                lastSuccessfulEndpointAtMs = maxOf(
-                    mutableHeaderState.value.lastSuccessfulEndpointAtMs ?: 0L,
-                    latest
-                )
-            )
+            val latestSaved = maxOf(mutableHeaderState.value.lastSuccessfulEndpointAtMs ?: 0L, latest)
+            mutableHeaderState.value = mutableHeaderState.value.copy(lastSuccessfulEndpointAtMs = latestSaved)
+            headerPreferences?.edit()?.putLong("last_successful_endpoint_at_ms", latestSaved)?.apply()
         }
         ConnectionRecoveryController.reportMarketDataAttempt(
             listOf(

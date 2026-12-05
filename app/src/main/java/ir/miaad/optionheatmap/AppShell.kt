@@ -7,6 +7,7 @@ import ir.miaad.optionheatmap.core.calendar.WorkCalendarRepository
 import ir.miaad.optionheatmap.core.data.WatchlistRepository
 import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
 import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -132,9 +133,6 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
         MaterialTheme(colorScheme = darkColorScheme(background = MonitorColors.Dark, surface = MonitorColors.Dark)) {
             Surface(Modifier.fillMaxSize(), color = MonitorColors.Dark, contentColor = MonitorColors.TextMain) {
                 Column(Modifier.fillMaxSize().systemBarsPadding()) {
-                    Button(onClick = onExportDiagnostic, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
-                        Text("ذخیره گزارش تشخیصی")
-                    }
                     CompactTsetmcStatusBar(snapshots = snapshots)
                     Box(Modifier.weight(1f)) {
                         when {
@@ -142,6 +140,7 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
                             settingsOpen -> SettingsScreen(
                                 settings = settings,
                                 notificationStatus = notificationStatus,
+                                onExportDiagnostic = onExportDiagnostic,
                                 onOpenCalendar = { calendarOpen = true },
                                 onOpenNotificationSettings = {
                                     val intent = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
@@ -235,11 +234,11 @@ private fun CompactStatusLabel(
         text = text,
         modifier = modifier,
         color = color,
-        fontSize = 10.sp,
+        fontSize = 9.sp,
         textAlign = TextAlign.Center,
-        maxLines = maxLines,
-        softWrap = true,
-        overflow = TextOverflow.Ellipsis
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Clip
     )
 }
 
@@ -295,53 +294,31 @@ private fun CompactTsetmcStatusBar(snapshots: List<MonitorSymbolSnapshot>) {
         androidx.compose.ui.graphics.Color(0xFFFFD166)
     }
 
-    BoxWithConstraints(
+    Row(
         modifier = Modifier.fillMaxWidth()
-            .background(MonitorColors.Light)
-            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .padding(horizontal = 8.dp, vertical = 3.dp)
+            .background(
+                color = androidx.compose.ui.graphics.Color(0xFF102A43),
+                shape = RoundedCornerShape(8.dp)
+            )
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        if (maxWidth < 380.dp) {
-            // Narrow phones: give the last-success time a full-width second row.
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CompactStatusLabel(
-                        text = "● $connectionLabel",
-                        color = connectionColor,
-                        modifier = Modifier.weight(1f)
-                    )
-                    CompactStatusLabel(
-                        text = "● $marketLabel",
-                        color = marketColor,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                CompactStatusLabel(
-                    text = "↻ $timeLabel",
-                    color = MonitorColors.TextDim,
-                    modifier = Modifier.fillMaxWidth(),
-                    maxLines = 1
-                )
-            }
-        } else {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                CompactStatusLabel(
-                    text = "● $connectionLabel",
-                    color = connectionColor,
-                    modifier = Modifier.weight(1f)
-                )
-                CompactStatusLabel(
-                    text = "● $marketLabel",
-                    color = marketColor,
-                    modifier = Modifier.weight(1.15f)
-                )
-                CompactStatusLabel(
-                    text = "↻ $timeLabel",
-                    color = MonitorColors.TextDim,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1
-                )
-            }
-        }
+        CompactStatusLabel(
+            text = "◉ $connectionLabel",
+            color = connectionColor,
+            modifier = Modifier.weight(1f)
+        )
+        CompactStatusLabel(
+            text = "● $marketLabel",
+            color = marketColor,
+            modifier = Modifier.weight(1.15f)
+        )
+        CompactStatusLabel(
+            text = "◷ $timeLabel",
+            color = androidx.compose.ui.graphics.Color(0xFF8CC8FF),
+            modifier = Modifier.weight(1f)
+        )
     }
 }
 

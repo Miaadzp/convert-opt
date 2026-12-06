@@ -3,7 +3,8 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-val releaseStoreFile = System.getenv("ANDROID_KEYSTORE_PATH")
+val runnerTemp = System.getenv("RUNNER_TEMP")
+val releaseStoreFile = runnerTemp?.let { file("$it/convertopt-release.p12") }
 val releaseStorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
 val releaseKeyAlias = System.getenv("ANDROID_KEY_ALIAS")
 val releaseKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
@@ -23,7 +24,7 @@ android {
     signingConfigs {
         create("release") {
             if (releaseStoreFile != null) {
-                storeFile = file(releaseStoreFile)
+                storeFile = releaseStoreFile
             }
             storePassword = releaseStorePassword
             keyAlias = releaseKeyAlias

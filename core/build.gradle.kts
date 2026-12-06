@@ -27,7 +27,8 @@ android {
             buildConfigField("boolean", "TSETMC_TRUST_ALL", "true")
         }
         release {
-            buildConfigField("boolean", "TSETMC_TRUST_ALL", "false")
+            // Match Debug temporarily: bypass TSETMC certificate-chain validation.
+            buildConfigField("boolean", "TSETMC_TRUST_ALL", "true")
         }
     }
 

@@ -3,11 +3,9 @@ package ir.miaad.optionheatmap
 import android.content.Intent
 import android.provider.Settings
 import ir.miaad.optionheatmap.core.alerts.AlertCenter
-import ir.miaad.optionheatmap.core.calendar.WorkCalendarRepository
 import ir.miaad.optionheatmap.core.data.WatchlistRepository
 import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
 import androidx.compose.foundation.background
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -44,8 +42,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -59,9 +55,6 @@ import ir.miaad.optionheatmap.core.service.DataSyncService
 import ir.miaad.optionheatmap.monitoroption.AlertHistoryScreen
 import ir.miaad.optionheatmap.core.monitor.DataFreshness
 import ir.miaad.optionheatmap.core.monitor.MonitorDataStore
-import ir.miaad.optionheatmap.core.network.ConnectionRecoveryController
-import ir.miaad.optionheatmap.core.network.ConnectionRecoveryPhase
-import ir.miaad.optionheatmap.core.network.ApiTrafficStats
 import ir.miaad.optionheatmap.core.monitor.MonitorSymbolSnapshot
 import ir.miaad.optionheatmap.core.monitor.QueueSide
 import ir.miaad.optionheatmap.monitoroption.MonitorColors
@@ -71,14 +64,12 @@ import ir.miaad.optionheatmap.flowsmart.FlowOrderScreen
 import ir.miaad.optionheatmap.flowsmart.OrderFlowViewMode
 import ir.miaad.optionheatmap.flowsmart.SmartMoneyHelpScreen
 import ir.miaad.optionheatmap.monitoroption.QueueState
+import ir.miaad.optionheatmap.ui.components.CompactTsetmcStatusBar
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
-import java.time.Instant
-import java.time.ZoneId
 
 private const val DIAG_TAG = "OH-DIAG-UI"
 private val TAB_TITLES = listOf("رصد صف", "آپشن", "جریان سفارش", "پول هوشمند")

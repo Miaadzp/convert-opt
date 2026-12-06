@@ -178,7 +178,9 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
                             tab == 3 -> SmartMoneyTableScreen(
                                 watchlist = watchlist,
                                 viewMode = smartMoneyViewMode,
-                                onViewModeChange = { smartMoneyViewMode = it }
+                                onViewModeChange = { smartMoneyViewMode = it },
+                                flowViewMode = orderFlowViewMode,
+                                onFlowViewModeChange = { orderFlowViewMode = it }
                             )
                             else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Text("این تب هنوز ساخته نشده", color = MonitorColors.TextDim)

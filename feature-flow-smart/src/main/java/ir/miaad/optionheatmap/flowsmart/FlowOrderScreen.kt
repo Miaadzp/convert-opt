@@ -72,13 +72,6 @@ fun FlowOrderScreen(
     viewMode: OrderFlowViewMode,
     onViewModeChange: (OrderFlowViewMode) -> Unit
 ) {
-    val flowShort by ShortEngineRegistry.flow.results.collectAsState()
-    val flowMid by ShortEngineRegistry.flowMid.results.collectAsState()
-    val smartShort by ShortEngineRegistry.smartMoney.results.collectAsState()
-    val smartMid by ShortEngineRegistry.smartMoneyMid.results.collectAsState()
-    val rows = remember(watchlist, viewMode, flowShort, flowMid, smartShort, smartMid) {
-        projectFlowTableRows(watchlist, viewMode, flowShort, flowMid, smartShort, smartMid)
-    }
     var helpExpanded by remember { mutableStateOf(false) }
     var selectedArchiveDayKey by remember { mutableStateOf<String?>(null) }
     var archiveDialogOpen by remember { mutableStateOf(false) }
@@ -134,8 +127,7 @@ fun FlowOrderScreen(
                 dayKey = null,
                 database = archiveDatabase,
                 watchlist = watchlist,
-                viewMode = viewMode,
-                tableRows = rows
+                viewMode = viewMode
             )
         }
     }
@@ -173,20 +165,28 @@ fun FlowOrderScreen(
 fun SmartMoneyTableScreen(
     watchlist: List<WatchlistItem>,
     viewMode: SmartMoneyViewMode,
-    onViewModeChange: (SmartMoneyViewMode) -> Unit
+    onViewModeChange: (SmartMoneyViewMode) -> Unit,
+    flowViewMode: OrderFlowViewMode,
+    onFlowViewModeChange: (OrderFlowViewMode) -> Unit
 ) {
     val shortResults by ShortEngineRegistry.smartMoney.results.collectAsState()
     val midResults by ShortEngineRegistry.smartMoneyMid.results.collectAsState()
     val rows = remember(watchlist, viewMode, shortResults, midResults) {
         projectSmartMoneyTableRows(watchlist, viewMode, shortResults, midResults)
     }
+    val flowShort by ShortEngineRegistry.flow.results.collectAsState()
+    val flowMid by ShortEngineRegistry.flowMid.results.collectAsState()
+    val smartShort by ShortEngineRegistry.smartMoney.results.collectAsState()
+    val smartMid by ShortEngineRegistry.smartMoneyMid.results.collectAsState()
+    val flowRows = remember(watchlist, flowViewMode, flowShort, flowMid, smartShort, smartMid) {
+        projectFlowTableRows(watchlist, flowViewMode, flowShort, flowMid, smartShort, smartMid)
+    }
     var helpExpanded by remember { mutableStateOf(false) }
     val tableWidth = if (viewMode == SmartMoneyViewMode.SHORT) 1_030 else 810
+    val flowTableWidth = if (flowViewMode.showsMidColumns) TABLE_WIDTH_COMBINED_DP else TABLE_WIDTH_SHORT_DP
 
-    Column(
-        Modifier.fillMaxSize().background(FlowColors.Dark).padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
+    Column(Modifier.fillMaxSize().background(FlowColors.Dark).padding(10.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("ردپای پول هوشمند", color = FlowColors.TextMain, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             ViewModeChip("کوتاه", viewMode == SmartMoneyViewMode.SHORT) { onViewModeChange(SmartMoneyViewMode.SHORT) }
@@ -195,25 +195,28 @@ fun SmartMoneyTableScreen(
         }
         if (helpExpanded) SmartMoneyHelp()
         Text("${rows.size} نماد فعال", color = FlowColors.TextDim, fontSize = 11.sp)
-        if (rows.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("نماد فعالی در واچ‌لیست وجود ندارد", color = FlowColors.TextDim, fontSize = 13.sp)
-            }
-        } else {
-            Column(
-                Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
-            ) {
-                Column(Modifier.horizontalScroll(rememberScrollState()).width(tableWidth.dp)) {
-                    SmartMoneyTableHeader(viewMode)
-                    rows.forEachIndexed { index, row ->
-                        SmartMoneyTableLine(row, viewMode, index % 2 == 1)
-                    }
-                }
+        if (rows.isEmpty()) Text("نماد فعالی در واچ‌لیست وجود ندارد", color = FlowColors.TextDim, fontSize = 13.sp)
+        else Column(Modifier.horizontalScroll(rememberScrollState()).width(tableWidth.dp)) {
+            SmartMoneyTableHeader(viewMode)
+            rows.forEachIndexed { index, row -> SmartMoneyTableLine(row, viewMode, index % 2 == 1) }
+        }
+
+        Text("جدول جریان سفارش", color = FlowColors.TextMain, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            ViewModeChip("کوتاه", flowViewMode == OrderFlowViewMode.SHORT) { onFlowViewModeChange(OrderFlowViewMode.SHORT) }
+            ViewModeChip("کوتاه و میانی", flowViewMode == OrderFlowViewMode.SHORT_AND_MID) { onFlowViewModeChange(OrderFlowViewMode.SHORT_AND_MID) }
+        }
+        Text("${flowRows.size} ردیف داده", color = FlowColors.TextDim, fontSize = 11.sp)
+        if (flowRows.isEmpty()) Text("داده‌ای برای جدول جریان سفارش وجود ندارد", color = FlowColors.TextDim, fontSize = 13.sp)
+        else Column(Modifier.horizontalScroll(rememberScrollState()).width(flowTableWidth.dp)) {
+            FlowTableHeader(flowViewMode.showsMidColumns, fixedHeight = 18.dp)
+            flowRows.forEachIndexed { index, row ->
+                FlowTableLine(row, flowViewMode.showsMidColumns, index % 2 == 1, fixedHeight = 14.dp,
+                    showSymbol = index == 0 || flowRows[index - 1].insCode != row.insCode)
             }
         }
     }
 }
-
 @Composable
 private fun SmartMoneyTableHeader(viewMode: SmartMoneyViewMode) {
     FlowTableRowLayout(background = FlowColors.Light) {

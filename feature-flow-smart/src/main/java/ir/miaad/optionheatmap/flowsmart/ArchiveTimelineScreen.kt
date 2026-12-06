@@ -77,14 +77,11 @@ internal fun ArchiveTimelineScreen(
     database: ArchiveDatabase,
     watchlist: List<WatchlistItem>,
     viewMode: OrderFlowViewMode,
-    tableRows: List<FlowTableRow>? = null
 ) {
     var day by remember(dayKey) { mutableStateOf<ArchiveDayBlocks?>(null) }
     var loading by remember(dayKey) { mutableStateOf(true) }
     var error by remember(dayKey) { mutableStateOf<String?>(null) }
     var selected by remember { mutableStateOf<SelectedArchiveCell?>(null) }
-    val tableRowsByKey = remember(tableRows) { tableRows.orEmpty().associateBy { it.insCode to it.type } }
-    val tableWidth = if (viewMode.showsMidColumns) 1_450.dp else 1_240.dp
     val compactRowHeight = 14.dp
     val headerHeight = 18.dp
 
@@ -151,15 +148,7 @@ internal fun ArchiveTimelineScreen(
                             Modifier.background(ArchivePanel).padding(vertical = 0.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (tableRows != null) {
-                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                                    Box(Modifier.width(tableWidth)) {
-                                        FlowTableHeader(viewMode.showsMidColumns, fixedHeight = headerHeight)
-                                    }
-                                }
-                            } else {
-                                ArchiveLabel("نماد / موتور", true)
-                            }
+                            ArchiveLabel("نماد / موتور", true)
                             Row(
                                 Modifier.height(headerHeight),
                                 verticalAlignment = Alignment.Bottom
@@ -182,7 +171,6 @@ internal fun ArchiveTimelineScreen(
                                 }
                             }
                         }
-                        var rowOrdinal = 0
                         symbols.forEach { symbol ->
                             visibleArchiveEngineTypes(viewMode).forEachIndexed { symbolRowIndex, engineType ->
                                 val rowLabel = when (engineType) {
@@ -197,31 +185,11 @@ internal fun ArchiveTimelineScreen(
                                     Modifier.background(ArchiveBackground),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    if (tableRows != null) {
-                                        val rowType = engineType.toOrderFlowRowType()
-                                        val tableRow = tableRowsByKey[symbol.insCode to rowType]
-                                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                                            Box(Modifier.width(tableWidth)) {
-                                                if (tableRow != null) {
-                                                    FlowTableLine(
-                                                        tableRow,
-                                                        viewMode.showsMidColumns,
-                                                        rowOrdinal % 2 == 1,
-                                                        fixedHeight = rowHeight,
-                                                        showSymbol = symbolRowIndex == 0
-                                                    )
-                                                } else {
-                                                    Spacer(Modifier.width(tableWidth).height(rowHeight))
-                                                }
-                                            }
-                                        }
-                                    } else {
-                                        ArchiveGroupRowLabel(
-                                            symbol = symbol.symbol.takeIf { symbolRowIndex == 0 },
-                                            rowLabel = rowLabel,
-                                            height = rowHeight
-                                        )
-                                    }
+                                    ArchiveGroupRowLabel(
+                                        symbol = symbol.symbol.takeIf { symbolRowIndex == 0 },
+                                        rowLabel = rowLabel,
+                                        height = rowHeight
+                                    )
                                     Row(
                                         Modifier.height(rowHeight),
                                         verticalAlignment = Alignment.CenterVertically
@@ -244,7 +212,6 @@ internal fun ArchiveTimelineScreen(
                                         }
                                     }
                                 }
-                                rowOrdinal++
                             }
                             Spacer(Modifier.fillMaxWidth().height(8.dp))
                         }

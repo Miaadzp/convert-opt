@@ -23,6 +23,9 @@ import javax.net.ssl.X509TrustManager
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
 import java.net.URL
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import java.net.URLEncoder
@@ -176,10 +179,36 @@ class TsetmcApi {
             lastTrade = lastTrade,
             yesterday = requiredDouble(info, "priceYesterday"),
             totalVolume = requiredDouble(info, "qTotTran5J"),
-            cEtaval = state?.optString("cEtaval", null)
+            cEtaval = state?.optString("cEtaval", null),
+            lastTradeAtMs = parseLastTradeTimestamp(info)
         )
         DiagnosticLog.i(TAG, "MODEL_PARSE_OK endpoint=ClosingPriceInfo requiredFields=lastTrade,priceYesterday,qTotTran5J extracted=3/3 cEtavalPresent=${!price.cEtaval.isNullOrBlank()}")
         return price
+    }
+
+    /**
+     * TSETMC closingPriceInfo reports the last trade's date/time as
+     * finalLastDate (yyyyMMdd) and lastHEven (HHmmss).
+     * Return null when the provider omits or corrupts either field.
+     */
+    private fun parseLastTradeTimestamp(info: JSONObject): Long? {
+        val dateValue = info.optInt("finalLastDate", 0)
+        val timeValue = info.optInt("lastHEven", -1)
+        if (dateValue <= 0 || timeValue < 0) return null
+
+        val year = dateValue / 10_000
+        val month = (dateValue / 100) % 100
+        val day = dateValue % 100
+        val hour = timeValue / 10_000
+        val minute = (timeValue / 100) % 100
+        val second = timeValue % 100
+        return runCatching {
+            LocalDate.of(year, month, day)
+                .atTime(LocalTime.of(hour, minute, second))
+                .atZone(ZoneId.of("Asia/Tehran"))
+                .toInstant()
+                .toEpochMilli()
+        }.getOrNull()
     }
 
     suspend fun getClientType(insCode: String): ClientTypeInfo =
@@ -332,12 +361,16 @@ class TsetmcApi {
                     try {
                         if (!continuation.isActive) throw CancellationException("HTTP request cancelled")
                         DiagnosticLog.i(TAG, "HTTP_START time=$startedAt url=$url")
+                        ApiTrafficStats.onRequestStarted()
                         statusCode = connection.responseCode
                         if (reportConnection) ConnectionRecoveryController.onTsetmcHttpResponse(statusCode!!)
                         contentType = connection.contentType
                         val stream = if (statusCode in 200..299) connection.inputStream else connection.errorStream
-                        val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-                        bodyBytes = body.toByteArray(Charsets.UTF_8).size
+                        // Count exact response-body bytes before UTF-8 decoding.
+                        val responseBodyBytes = stream?.use { it.readBytes() } ?: byteArrayOf()
+                        bodyBytes = responseBodyBytes.size
+                        ApiTrafficStats.onResponseBodyReceived(bodyBytes.toLong())
+                        val body = String(responseBodyBytes, Charsets.UTF_8)
                         val duration = System.currentTimeMillis() - startedAt
                         DiagnosticLog.i(TAG, "HTTP_RESPONSE url=$url status=$statusCode contentType=$contentType bodyBytes=$bodyBytes durationMs=$duration")
 

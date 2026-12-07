@@ -37,6 +37,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val createRecentReportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("text/html")) { uri ->
+        if (uri != null) {
+            val saved = DiagnosticLog.exportRecentReport(this, uri, AlertCenter.history.value)
+            Toast.makeText(this, if (saved) "گزارش جامع ۲۴ ساعت ذخیره شد" else "ذخیره گزارش ناموفق بود", Toast.LENGTH_LONG).show()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -60,7 +67,10 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            AppShell(onExportDiagnostic = { createReportLauncher.launch("optionheatmap-diagnostic.txt") })
+            AppShell(
+                onExportDiagnostic = { createReportLauncher.launch("optionheatmap-diagnostic.txt") },
+                onExportRecentReport = { createRecentReportLauncher.launch("optionheatmap-report-24h.html") }
+            )
         }
     }
 

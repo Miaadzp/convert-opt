@@ -85,9 +85,10 @@ fun CompactTsetmcStatusBar(snapshots: List<MonitorSymbolSnapshot>) {
         ConnectionRecoveryPhase.STOPPED -> "خاموش"
     }
     val connectionColor = when (connection.phase) {
-        ConnectionRecoveryPhase.CONNECTED, ConnectionRecoveryPhase.RECOVERED -> MonitorColors.Accent
-        ConnectionRecoveryPhase.DEVICE_OFFLINE, ConnectionRecoveryPhase.RETRYING -> androidx.compose.ui.graphics.Color(0xFFFFB74D)
-        else -> MonitorColors.TextDim
+        ConnectionRecoveryPhase.CONNECTED, ConnectionRecoveryPhase.RECOVERED -> MonitorColors.Up
+        ConnectionRecoveryPhase.DEVICE_OFFLINE, ConnectionRecoveryPhase.STOPPED -> MonitorColors.Down
+        ConnectionRecoveryPhase.STARTING, ConnectionRecoveryPhase.VERIFYING,
+        ConnectionRecoveryPhase.RETRYING -> androidx.compose.ui.graphics.Color(0xFFFFB74D)
     }
     val lastTradeTimestampMs = snapshots
         .mapNotNull { it.price?.lastTradeAtMs }

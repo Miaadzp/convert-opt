@@ -2,6 +2,7 @@ package ir.miaad.optionheatmap.core.monitor
 
 import ir.miaad.optionheatmap.core.calendar.JalaliDate
 import ir.miaad.optionheatmap.core.calendar.WorkCalendarRepository
+import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
@@ -57,7 +58,10 @@ internal class ShortEngineDailyGate(
                     continue
                 }
                 Admission.RETRY -> continue
-                Admission.REJECT_STALE -> return null
+                Admission.REJECT_STALE -> {
+                    DiagnosticLog.w("OH-DailyReset", "ENGINE_CYCLE_REJECTED reason=stale_api_data dataDate=$dataDate currentDate=${currentDate()}")
+                    return null
+                }
                 Admission.ADMITTED -> Unit
             }
 
@@ -90,7 +94,14 @@ internal class ShortEngineDailyGate(
             // respect to cancellation. A genuine reset failure intentionally leaves the gate shut.
             withContext(NonCancellable) {
                 waitForCycles.await()
-                resetEngines()
+                DiagnosticLog.i("OH-DailyReset", "DAILY_ENGINE_RESET_STARTED date=$date")
+                try {
+                    resetEngines()
+                    DiagnosticLog.i("OH-DailyReset", "DAILY_ENGINE_RESET_COMPLETED date=$date")
+                } catch (error: Throwable) {
+                    DiagnosticLog.e("OH-DailyReset", "DAILY_ENGINE_RESET_FAILED date=$date gateRemainsClosed=true", error)
+                    throw error
+                }
                 stateMutex.withLock {
                     activeDate = date
                     resetting = false

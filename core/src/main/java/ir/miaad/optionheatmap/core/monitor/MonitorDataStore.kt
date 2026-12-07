@@ -1,5 +1,10 @@
 package ir.miaad.optionheatmap.core.monitor
 
+import androidx.room.withTransaction
+import ir.miaad.optionheatmap.core.archive.ArchiveDatabase
+import ir.miaad.optionheatmap.core.archive.MonitorSymbolAlertEntity
+import ir.miaad.optionheatmap.core.archive.MonitorSymbolSnapshotEntity
+import ir.miaad.optionheatmap.core.archive.MonitorSymbolSparkPointEntity
 import android.content.Context
 import ir.miaad.optionheatmap.core.data.MarketDataReceiver
 import ir.miaad.optionheatmap.core.data.successfulData
@@ -15,6 +20,10 @@ import ir.miaad.optionheatmap.core.data.WatchlistRepository
 import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
 import ir.miaad.optionheatmap.core.settings.SettingsRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -54,6 +63,12 @@ data class MonitorSymbolSnapshot(
     val bestLimits5: BestLimits5? = null
 )
 
+private data class RestoredMonitorData(
+    val snapshot: MonitorSymbolSnapshotEntity,
+    val sparkPoints: List<MonitorSymbolSparkPointEntity>,
+    val alerts: List<MonitorSymbolAlertEntity>
+)
+
 private class MutableSymbolState(val item: WatchlistItem) {
     val symbol: String = item.symbol
     val insCode: String = item.insCode
@@ -79,9 +94,36 @@ object MonitorDataStore {
     private val receiver = MarketDataReceiver(repository)
     private val refreshMutex = Mutex()
     private val symbolSemaphore = Semaphore(15)
+    private val restoreScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val restoredData = HashMap<String, RestoredMonitorData>()
+    @Volatile private var archiveDatabase: ArchiveDatabase? = null
+    @Volatile private var restoreScheduled = false
 
     fun initialize(context: Context) {
         MarketCycleStore.initialize(context)
+        val database = ArchiveDatabase.getInstance(context)
+        archiveDatabase = database
+        synchronized(this) {
+            if (restoreScheduled) return
+            restoreScheduled = true
+        }
+        restoreScope.launch { restorePersistedSnapshots(database) }
+    }
+
+    private suspend fun restorePersistedSnapshots(database: ArchiveDatabase) {
+        refreshMutex.withLock {
+            val dao = database.archiveDao()
+            dao.getAllMonitorSymbolSnapshots().forEach { snapshot ->
+                restoredData[snapshot.insCode] = RestoredMonitorData(
+                    snapshot = snapshot,
+                    sparkPoints = dao.getMonitorSymbolSparkPoints(snapshot.insCode),
+                    alerts = dao.getMonitorSymbolAlerts(snapshot.insCode)
+                )
+            }
+            synchronizeWatchlistLocked()
+            publishActiveSnapshots()
+            DiagnosticLog.i(TAG, "SNAPSHOT_RESTORED persisted=${restoredData.size} active=${mutableSnapshots.value.size}")
+        }
     }
     private val mutableSnapshots = MutableStateFlow<List<MonitorSymbolSnapshot>>(emptyList())
     val snapshots: StateFlow<List<MonitorSymbolSnapshot>> = mutableSnapshots.asStateFlow()
@@ -187,7 +229,9 @@ object MonitorDataStore {
         }
         allItems.filter { it.enabled }.forEach { item ->
             if (!states.containsKey(item.insCode)) {
-                states[item.insCode] = MutableSymbolState(item)
+                val state = MutableSymbolState(item)
+                restoredData.remove(item.insCode)?.let { restoreInto(state, it) }
+                states[item.insCode] = state
                 monitors[item.insCode] = SymbolMonitor(item.symbol)
             }
         }
@@ -274,11 +318,13 @@ object MonitorDataStore {
                 TAG,
                 "SNAPSHOT_PARTIAL cycle_id=$cycleId symbol=${state.symbol} insCode=$insCode; valid endpoint data published, queue analysis skipped"
             )
+            persistState(state)
             return
         }
 
         if (!recoveryEligible || !WatchlistRepository.isActive(insCode)) {
             DiagnosticLog.i(TAG, "SNAPSHOT_NOT_APPLIED cycle_id=$cycleId symbol=${state.symbol} reason=monitor_stopped")
+            persistState(state)
             return
         }
 
@@ -286,6 +332,7 @@ object MonitorDataStore {
         // but queue analysis and alerts must not be generated from a closed-market book.
         if (!marketWindowOpen) {
             DiagnosticLog.i(TAG, "ANALYSIS_SKIPPED cycle_id=$cycleId symbol=${state.symbol} reason=outside_market_window")
+            persistState(state)
             return
         }
 
@@ -310,6 +357,7 @@ object MonitorDataStore {
         if (WatchlistRepository.isActive(insCode) && SettingsRepository.settings.first().monitoringEnabled) {
             AlertCenter.publish(output.alerts, insCode)
         }
+        persistState(state)
         DiagnosticLog.i(
             TAG,
             "ANALYSIS_UPDATED cycle_id=$cycleId symbol=${state.symbol} insCode=$insCode time=$now " +
@@ -363,6 +411,164 @@ object MonitorDataStore {
             onSuccess = { ApiHealth(DataFreshness.FRESH, now) },
             onFailure = { ApiHealth(DataFreshness.ERROR, previousSuccess, it.message ?: "خطای نامشخص") }
         )
+
+
+    private fun restoreInto(state: MutableSymbolState, restored: RestoredMonitorData) {
+        val row = restored.snapshot
+        if (row.priceLastTrade != null && row.priceYesterday != null && row.priceTotalVolume != null) {
+            state.price = PriceInfo(
+                lastTrade = row.priceLastTrade,
+                yesterday = row.priceYesterday,
+                totalVolume = row.priceTotalVolume,
+                cEtaval = row.priceCEtaval,
+                lastTradeAtMs = row.priceLastTradeAtMs
+            )
+        }
+        if (row.bestBidPrice != null && row.bestBidQty != null &&
+            row.bestAskPrice != null && row.bestAskQty != null
+        ) {
+            state.best = BestLimit1(
+                bidPrice = row.bestBidPrice,
+                bidQty = row.bestBidQty,
+                askPrice = row.bestAskPrice,
+                askQty = row.bestAskQty
+            )
+        }
+        if (row.limitsMaxPrice != null && row.limitsMinPrice != null) {
+            state.limits = DayLimits(row.limitsMaxPrice, row.limitsMinPrice)
+        }
+        state.bestLimits5 = row.toBestLimits5()
+        state.result = row.toMonitorResult(state.symbol, restored.alerts)
+        state.searchHealth = row.searchHealth()
+        state.infoHealth = row.infoHealth()
+        state.priceHealth = row.priceHealth()
+        state.bestHealth = row.bestHealth()
+        state.lastCompleteCycleMs = row.lastCompleteCycleMs
+        state.queueHistory.clear()
+        state.queueHistory.addAll(restored.sparkPoints.map { it.timestampMs to it.queueVolume })
+    }
+
+    private fun MonitorSymbolSnapshotEntity.toBestLimits5(): BestLimits5? {
+        val levels = listOf(
+            if (level1Present) OrderBookLevel(level1Number ?: 1, level1BidPrice ?: 0.0, level1BidQty ?: 0.0, level1BidOrderCount ?: 0.0, level1AskPrice ?: 0.0, level1AskQty ?: 0.0, level1AskOrderCount ?: 0.0) else null,
+            if (level2Present) OrderBookLevel(level2Number ?: 2, level2BidPrice ?: 0.0, level2BidQty ?: 0.0, level2BidOrderCount ?: 0.0, level2AskPrice ?: 0.0, level2AskQty ?: 0.0, level2AskOrderCount ?: 0.0) else null,
+            if (level3Present) OrderBookLevel(level3Number ?: 3, level3BidPrice ?: 0.0, level3BidQty ?: 0.0, level3BidOrderCount ?: 0.0, level3AskPrice ?: 0.0, level3AskQty ?: 0.0, level3AskOrderCount ?: 0.0) else null,
+            if (level4Present) OrderBookLevel(level4Number ?: 4, level4BidPrice ?: 0.0, level4BidQty ?: 0.0, level4BidOrderCount ?: 0.0, level4AskPrice ?: 0.0, level4AskQty ?: 0.0, level4AskOrderCount ?: 0.0) else null,
+            if (level5Present) OrderBookLevel(level5Number ?: 5, level5BidPrice ?: 0.0, level5BidQty ?: 0.0, level5BidOrderCount ?: 0.0, level5AskPrice ?: 0.0, level5AskQty ?: 0.0, level5AskOrderCount ?: 0.0) else null
+        )
+        return if (levels.any { it != null }) BestLimits5(levels) else null
+    }
+
+    private fun MonitorSymbolSnapshotEntity.toMonitorResult(
+        symbol: String,
+        alertRows: List<MonitorSymbolAlertEntity>
+    ): MonitorResult? {
+        val side = resultSide?.let { runCatching { QueueSide.valueOf(it) }.getOrNull() } ?: return null
+        val queue = resultQueueVolume ?: return null
+        val alerts = alertRows.mapNotNull { row ->
+            val kind = runCatching { AlertKind.valueOf(row.alertKind) }.getOrNull() ?: return@mapNotNull null
+            val code = AlertCode.fromValue(row.alertCode) ?: return@mapNotNull null
+            Alert(row.alertTimeMs, symbol, kind, row.alertText, code)
+        }
+        return MonitorResult(side, queue, resultQueueChangePct, resultVolumeMultiple, alerts)
+    }
+
+    private fun MonitorSymbolSnapshotEntity.searchHealth() =
+        ApiHealth(dataFreshness(searchHealthStatus), searchHealthLastSuccessMs, searchHealthMessage)
+
+    private fun MonitorSymbolSnapshotEntity.infoHealth() =
+        ApiHealth(dataFreshness(infoHealthStatus), infoHealthLastSuccessMs, infoHealthMessage)
+
+    private fun MonitorSymbolSnapshotEntity.priceHealth() =
+        ApiHealth(dataFreshness(priceHealthStatus), priceHealthLastSuccessMs, priceHealthMessage)
+
+    private fun MonitorSymbolSnapshotEntity.bestHealth() =
+        ApiHealth(dataFreshness(bestHealthStatus), bestHealthLastSuccessMs, bestHealthMessage)
+
+    private fun dataFreshness(value: String): DataFreshness =
+        runCatching { DataFreshness.valueOf(value) }.getOrDefault(DataFreshness.WAITING)
+
+    private suspend fun persistState(state: MutableSymbolState) {
+        val database = archiveDatabase ?: return
+        val snapshot = state.snapshot()
+        val dao = database.archiveDao()
+        val levels = snapshot.bestLimits5?.levels ?: List(5) { null }
+        val l1 = levels[0]
+        val l2 = levels[1]
+        val l3 = levels[2]
+        val l4 = levels[3]
+        val l5 = levels[4]
+        val price = snapshot.price
+        val best = snapshot.best
+        val limits = snapshot.limits
+        val result = snapshot.result
+        val row = MonitorSymbolSnapshotEntity(
+            insCode = state.insCode,
+            symbol = state.symbol,
+            priceLastTrade = price?.lastTrade,
+            priceYesterday = price?.yesterday,
+            priceTotalVolume = price?.totalVolume,
+            priceCEtaval = price?.cEtaval,
+            priceLastTradeAtMs = price?.lastTradeAtMs,
+            bestBidPrice = best?.bidPrice,
+            bestBidQty = best?.bidQty,
+            bestAskPrice = best?.askPrice,
+            bestAskQty = best?.askQty,
+            limitsMaxPrice = limits?.maxPrice,
+            limitsMinPrice = limits?.minPrice,
+            resultSide = result?.side?.name,
+            resultQueueVolume = result?.queueVolume,
+            resultQueueChangePct = result?.queueChangePct,
+            resultVolumeMultiple = result?.volumeMultiple,
+            searchHealthStatus = snapshot.searchHealth.status.name,
+            searchHealthLastSuccessMs = snapshot.searchHealth.lastSuccessMs,
+            searchHealthMessage = snapshot.searchHealth.message,
+            infoHealthStatus = snapshot.infoHealth.status.name,
+            infoHealthLastSuccessMs = snapshot.infoHealth.lastSuccessMs,
+            infoHealthMessage = snapshot.infoHealth.message,
+            priceHealthStatus = snapshot.priceHealth.status.name,
+            priceHealthLastSuccessMs = snapshot.priceHealth.lastSuccessMs,
+            priceHealthMessage = snapshot.priceHealth.message,
+            bestHealthStatus = snapshot.bestHealth.status.name,
+            bestHealthLastSuccessMs = snapshot.bestHealth.lastSuccessMs,
+            bestHealthMessage = snapshot.bestHealth.message,
+            lastCompleteCycleMs = snapshot.lastCompleteCycleMs,
+            level1Present = l1 != null, level1Number = l1?.number, level1BidPrice = l1?.bidPrice,
+            level1BidQty = l1?.bidQty, level1BidOrderCount = l1?.bidOrderCount, level1AskPrice = l1?.askPrice,
+            level1AskQty = l1?.askQty, level1AskOrderCount = l1?.askOrderCount,
+            level2Present = l2 != null, level2Number = l2?.number, level2BidPrice = l2?.bidPrice,
+            level2BidQty = l2?.bidQty, level2BidOrderCount = l2?.bidOrderCount, level2AskPrice = l2?.askPrice,
+            level2AskQty = l2?.askQty, level2AskOrderCount = l2?.askOrderCount,
+            level3Present = l3 != null, level3Number = l3?.number, level3BidPrice = l3?.bidPrice,
+            level3BidQty = l3?.bidQty, level3BidOrderCount = l3?.bidOrderCount, level3AskPrice = l3?.askPrice,
+            level3AskQty = l3?.askQty, level3AskOrderCount = l3?.askOrderCount,
+            level4Present = l4 != null, level4Number = l4?.number, level4BidPrice = l4?.bidPrice,
+            level4BidQty = l4?.bidQty, level4BidOrderCount = l4?.bidOrderCount, level4AskPrice = l4?.askPrice,
+            level4AskQty = l4?.askQty, level4AskOrderCount = l4?.askOrderCount,
+            level5Present = l5 != null, level5Number = l5?.number, level5BidPrice = l5?.bidPrice,
+            level5BidQty = l5?.bidQty, level5BidOrderCount = l5?.bidOrderCount, level5AskPrice = l5?.askPrice,
+            level5AskQty = l5?.askQty, level5AskOrderCount = l5?.askOrderCount
+        )
+        val sparkRows = state.queueHistory.takeLast(225).map { (timestamp, queue) ->
+            MonitorSymbolSparkPointEntity(state.insCode, timestamp, queue)
+        }
+        val alertRows = result?.alerts.orEmpty().map { alert ->
+            MonitorSymbolAlertEntity(
+                insCode = state.insCode,
+                alertTimeMs = alert.timeMs,
+                alertKind = alert.kind.name,
+                alertText = alert.text,
+                alertCode = alert.code.value
+            )
+        }
+        database.withTransaction {
+            dao.upsertMonitorSymbolSnapshot(row)
+            dao.deleteMonitorSymbolSparkPoints(state.insCode)
+            if (sparkRows.isNotEmpty()) dao.insertMonitorSymbolSparkPoints(sparkRows)
+            dao.deleteMonitorSymbolAlerts(state.insCode)
+            if (alertRows.isNotEmpty()) dao.insertMonitorSymbolAlerts(alertRows)
+        }
+    }
 
     private fun MutableSymbolState.snapshot(): MonitorSymbolSnapshot {
         val values = queueHistory.map { it.second }

@@ -81,6 +81,7 @@ class DataSyncService : Service() {
         const val NOTIFICATION_ID = 1001
         const val ACTION_STOP = "ir.miaad.optionheatmap.STOP_SERVICE"
         private const val ACTION_REFRESH = "ir.miaad.optionheatmap.REFRESH_SERVICE_NOTIFICATION"
+        private const val ACTION_INITIAL_REFRESH = "ir.miaad.optionheatmap.INITIAL_MARKET_REFRESH"
         private const val EXTRA_FORCE_DISABLE = "force_disable_monitoring"
         private const val EXTRA_COMMAND_REVISION = "monitoring_command_revision"
         private const val POLL_INTERVAL_MS = 10_000L
@@ -127,6 +128,16 @@ class DataSyncService : Service() {
             serviceInstanceActive && !serviceStopping
         }
 
+        fun requestInitialRefresh(context: Context) {
+            val appContext = context.applicationContext
+            val active = synchronized(lifecycleLock) { serviceInstanceActive && !serviceStopping }
+            if (active) {
+                appContext.startService(Intent(appContext, DataSyncService::class.java).setAction(ACTION_INITIAL_REFRESH))
+            } else {
+                requestStart(appContext)
+            }
+        }
+
         fun requestStop(context: Context) {
             val active = synchronized(lifecycleLock) { serviceInstanceActive }
             if (active) return // The service's settings watcher owns this stop.
@@ -164,6 +175,24 @@ class DataSyncService : Service() {
                 restartRequestedAfterStop = true
                 return START_NOT_STICKY
             }
+        }
+
+        if (intent?.action == ACTION_INITIAL_REFRESH) {
+            serviceScope.launch {
+                val settings = SettingsRepository.settings.first()
+                if (settings.monitoringRequested && settings.monitoringEnabled) {
+                    try {
+                        MonitorDataStore.refreshAll(forceInitial = true)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        DiagnosticLog.e("OH-DataSync", "INITIAL_REFRESH_FAILED", error)
+                    }
+                } else {
+                    DiagnosticLog.i("OH-DataSync", "INITIAL_REFRESH_SKIPPED reason=monitoring_disabled")
+                }
+            }
+            return START_STICKY
         }
 
         if (intent?.action == ACTION_STOP) {
@@ -213,6 +242,13 @@ class DataSyncService : Service() {
                 updateNotification(status.notificationText())
             }
             SettingsRepository.markMonitoringServiceStarted()
+            try {
+                MonitorDataStore.refreshAll(forceInitial = true)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                DiagnosticLog.e("OH-DataSync", "INITIAL_REFRESH_FAILED", error)
+            }
             startPolling()
         }
         return START_STICKY

@@ -41,7 +41,7 @@ object WorkCalendarRepository {
     private const val VERSION_KEY = "version"
     private const val UPDATED_KEY = "updated_at"
     private const val MANIFEST_URL =
-        "https://raw.githubusercontent.com/Miaadzp/convert-opt/lewis/calendar/manifest.json"
+        "https://raw.githubusercontent.com/Miaadzp/convert-opt-calendar/main/calendar/manifest.json"
     private const val TAG = "OH-CALENDAR"
     private val lock = Any()
     private val updateMutex = Mutex()
@@ -61,19 +61,33 @@ object WorkCalendarRepository {
             version = prefs.getString(VERSION_KEY, "نسخه اولیه") ?: "نسخه اولیه",
             lastUpdatedMs = prefs.getLong(UPDATED_KEY, 0L)
         )
-        if (officialByYear.isEmpty()) {
-            runCatching {
-                val json = context.applicationContext.assets.open("calendar/1405.json")
-                    .bufferedReader(Charsets.UTF_8).use { JSONObject(it.readText()) }
-                val holidays = validateYearFile(json, 1405)
-                val seeded = mapOf(1405 to holidays)
-                saveOfficial(seeded, "1405.1", 0L)
-                mutableState.value = mutableState.value.copy(
-                    officialHolidays = holidays.toSet(),
-                    version = "1405.1",
-                    message = "تقویم اولیه ۱۴۰۵ از حافظه داخلی بارگذاری شد"
-                )
-            }.onFailure { DiagnosticLog.e(TAG, "Initial calendar asset could not be loaded", it) }
+        val bundledCalendar = runCatching {
+            val json = context.applicationContext.assets.open("calendar/1405.json")
+                .bufferedReader(Charsets.UTF_8).use { JSONObject(it.readText()) }
+            val year = json.getInt("year")
+            val version = json.optString("sourceDataVersion").takeIf { it.isNotBlank() }
+                ?: "1405.2.2"
+            Triple(year, validateYearFile(json, year), version)
+        }.onFailure {
+            DiagnosticLog.e(TAG, "Bundled calendar asset could not be loaded", it)
+        }.getOrNull()
+
+        if (bundledCalendar != null &&
+            (officialByYear.isEmpty() ||
+                isVersionOlder(prefs.getString(VERSION_KEY, null), bundledCalendar.third))
+        ) {
+            // Replace an older persisted holiday list with the newer bundled calendar,
+            // even when the device is offline. Manual overrides remain untouched.
+            val seeded = officialByYear.toMutableMap().apply {
+                put(bundledCalendar.first, bundledCalendar.second)
+            }
+            saveOfficial(seeded, bundledCalendar.third, 0L)
+            mutableState.value = mutableState.value.copy(
+                officialHolidays = seeded.values.flatten().toSet(),
+                version = bundledCalendar.third,
+                lastUpdatedMs = 0L,
+                message = "تقویم جدید ۱۴۰۵ از حافظه داخلی بارگذاری شد"
+            )
         }
     }
 
@@ -163,7 +177,7 @@ object WorkCalendarRepository {
                     val file = item.getString("file")
                     require(file.matches(Regex("^$year\\.json$"))) { "نام فایل سال نامعتبر است" }
                     val expectedHash = item.getString("sha256").lowercase()
-                    val bytes = downloadBytes("https://raw.githubusercontent.com/Miaadzp/convert-opt/lewis/calendar/$file")
+                    val bytes = downloadBytes("https://raw.githubusercontent.com/Miaadzp/convert-opt-calendar/main/calendar/$file")
                     val actualHash = sha256(bytes)
                     require(actualHash == expectedHash) { "اعتبارسنجی SHA-256 فایل $file ناموفق بود" }
                     val yearJson = JSONObject(String(bytes, Charsets.UTF_8))
@@ -197,6 +211,23 @@ object WorkCalendarRepository {
                 message = "به‌روزرسانی ناموفق بود؛ آخرین تقویم معتبر حفظ شد: ${error.message.orEmpty()}"
             )
         }
+    }
+
+    private fun isVersionOlder(current: String?, target: String): Boolean {
+        val currentParts = current?.split('.')?.map { it.toIntOrNull() } ?: return true
+        val targetParts = target.split('.').map { it.toIntOrNull() }
+        if (currentParts.isEmpty() || targetParts.isEmpty() ||
+            currentParts.any { it == null } || targetParts.any { it == null }
+        ) return true
+
+        val left = currentParts.filterNotNull()
+        val right = targetParts.filterNotNull()
+        for (index in 0 until maxOf(left.size, right.size)) {
+            val a = left.getOrElse(index) { 0 }
+            val b = right.getOrElse(index) { 0 }
+            if (a != b) return a < b
+        }
+        return false
     }
 
     private fun saveOfficial(years: Map<Int, List<String>>, version: String, updatedAt: Long) {

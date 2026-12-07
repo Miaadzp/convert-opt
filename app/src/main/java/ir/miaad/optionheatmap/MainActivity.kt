@@ -83,7 +83,11 @@ class MainActivity : ComponentActivity() {
                         "Foreground return: requested=${settings.monitoringRequested} runtimeActive=$serviceActive persistedActive=${settings.monitoringEnabled} stopReason=${stopReason ?: "none"}"
                     )
                 }
-                DataSyncService.requestInitialRefresh(this@MainActivity)
+                try {
+                    DataSyncService.requestInitialRefresh(this@MainActivity)
+                } catch (error: Exception) {
+                    DiagnosticLog.e(TAG, "Could not request initial market refresh", error)
+                }
             } else {
                 DataSyncService.requestStop(this@MainActivity)
             }

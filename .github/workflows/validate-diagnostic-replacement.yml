@@ -3,6 +3,8 @@ name: Validate diagnostic replacement
 on:
   push:
     branches: [ diagnostics-replacement ]
+  pull_request:
+    branches: [ lewis ]
 
 jobs:
   validate:

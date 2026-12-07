@@ -72,6 +72,7 @@ private class MutableSymbolState(val item: WatchlistItem) {
 
 object MonitorDataStore {
     private const val TAG = "OH-DIAG-Store"
+    private const val AFTER_HOURS_FRESH_TRADE_WINDOW_MS = 5 * 60_000L
     private val states = LinkedHashMap<String, MutableSymbolState>()
     private val monitors = LinkedHashMap<String, SymbolMonitor>()
     private val repository = InstrumentRepository()
@@ -85,6 +86,30 @@ object MonitorDataStore {
     private val mutableSnapshots = MutableStateFlow<List<MonitorSymbolSnapshot>>(emptyList())
     val snapshots: StateFlow<List<MonitorSymbolSnapshot>> = mutableSnapshots.asStateFlow()
 
+    /**
+     * During a trading day, every symbol is eligible inside the market session.
+     * Outside the session, only symbols with a trade in the last five phone-clock
+     * minutes remain eligible. Holidays never run periodic monitoring.
+     */
+    fun shouldMonitorSymbol(
+        insCode: String,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        val date = WorkCalendarRepository.jalaliDateAt(nowMs)
+        if (!WorkCalendarRepository.isTradingDay(date)) return false
+
+        val tehranNow = WorkCalendarRepository.tehranDateTimeAt(nowMs)
+        if (WorkCalendarRepository.isMarketWindowOpen(tehranNow)) return true
+
+        val lastTradeAtMs = mutableSnapshots.value
+            .firstOrNull { it.insCode == insCode }
+            ?.price
+            ?.lastTradeAtMs
+            ?: return false
+        val ageMs = nowMs - lastTradeAtMs
+        return ageMs >= 0L && ageMs < AFTER_HOURS_FRESH_TRADE_WINDOW_MS
+    }
+
     suspend fun updateAlertConfig(config: AlertConfig) {
         refreshMutex.withLock { monitors.values.forEach { it.updateConfig(config) } }
     }
@@ -96,23 +121,41 @@ object MonitorDataStore {
         }
     }
 
-    suspend fun refreshAll() {
+    suspend fun refreshAll(forceInitial: Boolean = false) {
         refreshMutex.withLock {
-            if (!WorkCalendarRepository.isTradingDay()) {
-                DiagnosticLog.i(TAG, "REFRESH_SKIPPED reason=non_trading_day")
-                return@withLock
-            }
             synchronizeWatchlistLocked()
-            if (!SettingsRepository.settings.first().monitoringEnabled) {
-                DiagnosticLog.i(TAG, "REFRESH_SKIPPED reason=master_monitor_off")
+            val settings = SettingsRepository.settings.first()
+            if (!settings.monitoringEnabled || !settings.monitoringRequested) {
+                DiagnosticLog.i(TAG, "REFRESH_SKIPPED reason=monitoring_disabled")
+                publishActiveSnapshots()
                 return@withLock
             }
+
+            val marketOpen = WorkCalendarRepository.isMarketWindowOpen()
+            val tradingDay = WorkCalendarRepository.isTradingDay()
+            if (forceInitial && marketOpen) {
+                DiagnosticLog.i(TAG, "INITIAL_REFRESH_SKIPPED reason=market_open")
+                publishActiveSnapshots()
+                return@withLock
+            }
+            if (!forceInitial && !tradingDay) {
+                DiagnosticLog.i(TAG, "REFRESH_SKIPPED reason=non_trading_day")
+                publishActiveSnapshots()
+                return@withLock
+            }
+
             val cycleId = UUID.randomUUID().toString()
             val cycleStartedAt = System.currentTimeMillis()
             val activeItems = WatchlistRepository.items.value.filter { it.enabled }
-            val dueItems = activeItems.filter { MarketCycleStore.shouldAttempt(it.insCode, cycleStartedAt) }
+            val eligibleItems = when {
+                forceInitial || marketOpen -> activeItems
+                else -> activeItems.filter { shouldMonitorSymbol(it.insCode, cycleStartedAt) }
+            }
+            val dueItems = eligibleItems.filter {
+                forceInitial || MarketCycleStore.shouldAttempt(it.insCode, cycleStartedAt)
+            }
 
-            DiagnosticLog.i(TAG, "REFRESH_START cycle_id=$cycleId activeCount=${activeItems.size} due=${dueItems.map { "${it.symbol}:${it.insCode}" }}")
+            DiagnosticLog.i(TAG, "REFRESH_START cycle_id=$cycleId initial=$forceInitial marketOpen=$marketOpen activeCount=${activeItems.size} eligibleCount=${eligibleItems.size} due=${dueItems.map { "${it.symbol}:${it.insCode}" }}")
             coroutineScope {
                 dueItems.mapNotNull { item ->
                     val state = states[item.insCode] ?: return@mapNotNull null
@@ -179,7 +222,6 @@ object MonitorDataStore {
         }
         val marketWindowOpen = WorkCalendarRepository.isMarketWindowOpen()
         if (!marketWindowOpen) {
-            state.result = null
             DiagnosticLog.i(TAG, "QUEUE_ANALYSIS_UNAVAILABLE cycle_id=$cycleId symbol=${state.symbol} reason=outside_market_window")
         }
 
@@ -225,7 +267,6 @@ object MonitorDataStore {
         )
 
         if (!attempt.complete) {
-            state.result = null
             logAttemptFailure(state.symbol, "GetInstrumentInfo", attempt.info)
             logAttemptFailure(state.symbol, "ClosingPriceInfo", attempt.price)
             logAttemptFailure(state.symbol, "BestLimits", attempt.best)

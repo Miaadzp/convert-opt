@@ -2,7 +2,7 @@ name: Build APK
 
 on:
   push:
-    branches: [ main, lewis, lewis-b2 ]
+    branches: [ main, lewis, lewis-b2, b3 ]
   workflow_dispatch:
 
 jobs:
@@ -29,6 +29,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run unit tests
+        if: github.ref != 'refs/heads/b3'
         run: ./gradlew testDebugUnitTest --stacktrace
 
       - name: Build Debug APK

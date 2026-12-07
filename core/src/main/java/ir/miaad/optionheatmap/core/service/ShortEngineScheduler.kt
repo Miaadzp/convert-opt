@@ -9,6 +9,7 @@ import ir.miaad.optionheatmap.core.data.InstrumentRepository
 import ir.miaad.optionheatmap.core.data.WatchlistItem
 import ir.miaad.optionheatmap.core.data.WatchlistRepository
 import ir.miaad.optionheatmap.core.calendar.WorkCalendarRepository
+import ir.miaad.optionheatmap.core.monitor.MonitorDataStore
 import ir.miaad.optionheatmap.core.monitor.ShortEngineDailyCoordinator
 import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
 import ir.miaad.optionheatmap.core.monitor.FlowEngine
@@ -127,7 +128,10 @@ class ShortEngineScheduler(
             val cycleStartedAtMs = System.currentTimeMillis()
             try {
                 if (isTradingDayProvider()) {
-                    val items = watchlistProvider()
+                    val items = watchlistProvider().filter { item ->
+                        val overridden = if (engineName == "FLOW") flowCycleOverride != null else smartCycleOverride != null
+                        overridden || MonitorDataStore.shouldMonitorSymbol(item.insCode, cycleStartedAtMs)
+                    }
                     DiagnosticLog.i("OH-ShortEngines", "ENGINE_CYCLE_START engine=$engineName at=$cycleStartedAtMs symbols=${items.size}")
                     runWorkerPool(items, engineName, processItem)
                     DiagnosticLog.i("OH-ShortEngines", "ENGINE_CYCLE_COMPLETE engine=$engineName durationMs=${(System.nanoTime() - cycleStartedAtNanos) / NANOS_PER_MILLI}")
@@ -249,12 +253,18 @@ class ShortEngineScheduler(
             DiagnosticLog.i("OH-ShortEngines", "ENGINE_SYMBOL_SKIPPED engine=FLOW symbol=${item.symbol} reason=non_trading_day date=$initialDate")
             return
         }
+        if (!MonitorDataStore.shouldMonitorSymbol(item.insCode)) {
+            DiagnosticLog.i("OH-ShortEngines", "ENGINE_SYMBOL_SKIPPED engine=FLOW symbol=${item.symbol} reason=stale_after_hours_trade")
+            return
+        }
         DiagnosticLog.i("OH-ShortEngines", "ENGINE_SYMBOL_START engine=FLOW symbol=${item.symbol} insCode=${item.insCode}")
         ConnectionRecoveryController.awaitRequestPermission()
 
         val requestDate = WorkCalendarRepository.currentJalaliDate()
-        if (requestDate != initialDate || !WorkCalendarRepository.isTradingDay(requestDate)) {
-            DiagnosticLog.w("OH-ShortEngines", "ENGINE_SYMBOL_SKIPPED engine=FLOW symbol=${item.symbol} reason=trading_date_changed initial=$initialDate request=$requestDate")
+        if (requestDate != initialDate || !WorkCalendarRepository.isTradingDay(requestDate) ||
+            !MonitorDataStore.shouldMonitorSymbol(item.insCode)
+        ) {
+            DiagnosticLog.w("OH-ShortEngines", "ENGINE_SYMBOL_SKIPPED engine=FLOW symbol=${item.symbol} reason=trading_date_changed_or_stale initial=$initialDate request=$requestDate")
             return
         }
         val (best, price) = supervisorScope {
@@ -285,12 +295,18 @@ class ShortEngineScheduler(
             DiagnosticLog.i("OH-ShortEngines", "ENGINE_SYMBOL_SKIPPED engine=SMART_MONEY symbol=${item.symbol} reason=non_trading_day date=$initialDate")
             return
         }
+        if (!MonitorDataStore.shouldMonitorSymbol(item.insCode)) {
+            DiagnosticLog.i("OH-ShortEngines", "ENGINE_SYMBOL_SKIPPED engine=SMART_MONEY symbol=${item.symbol} reason=stale_after_hours_trade")
+            return
+        }
         DiagnosticLog.i("OH-ShortEngines", "ENGINE_SYMBOL_START engine=SMART_MONEY symbol=${item.symbol} insCode=${item.insCode}")
         ConnectionRecoveryController.awaitRequestPermission()
 
         val requestDate = WorkCalendarRepository.currentJalaliDate()
-        if (requestDate != initialDate || !WorkCalendarRepository.isTradingDay(requestDate)) {
-            DiagnosticLog.w("OH-ShortEngines", "ENGINE_SYMBOL_SKIPPED engine=SMART_MONEY symbol=${item.symbol} reason=trading_date_changed initial=$initialDate request=$requestDate")
+        if (requestDate != initialDate || !WorkCalendarRepository.isTradingDay(requestDate) ||
+            !MonitorDataStore.shouldMonitorSymbol(item.insCode)
+        ) {
+            DiagnosticLog.w("OH-ShortEngines", "ENGINE_SYMBOL_SKIPPED engine=SMART_MONEY symbol=${item.symbol} reason=trading_date_changed_or_stale initial=$initialDate request=$requestDate")
             return
         }
         val (best, price, client) = supervisorScope {

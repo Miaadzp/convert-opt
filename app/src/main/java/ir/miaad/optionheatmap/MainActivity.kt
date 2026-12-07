@@ -96,7 +96,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-remove old start helper    private companion object {
+    private companion object {
         const val TAG = "OH-DIAG-Main"
     }
 }

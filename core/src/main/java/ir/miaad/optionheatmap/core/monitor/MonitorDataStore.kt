@@ -20,6 +20,7 @@ import ir.miaad.optionheatmap.core.data.WatchlistRepository
 import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
 import ir.miaad.optionheatmap.core.settings.SettingsRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -95,34 +96,55 @@ object MonitorDataStore {
     private val refreshMutex = Mutex()
     private val symbolSemaphore = Semaphore(15)
     private val restoreScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val restoreReady = CompletableDeferred<Unit>()
     private val restoredData = HashMap<String, RestoredMonitorData>()
     @Volatile private var archiveDatabase: ArchiveDatabase? = null
     @Volatile private var restoreScheduled = false
 
     fun initialize(context: Context) {
         MarketCycleStore.initialize(context)
-        val database = ArchiveDatabase.getInstance(context)
+        val database = try {
+            ArchiveDatabase.getInstance(context)
+        } catch (error: Exception) {
+            DiagnosticLog.e(TAG, "SNAPSHOT_DATABASE_OPEN_FAILED", error)
+            restoreReady.complete(Unit)
+            return
+        }
         archiveDatabase = database
         synchronized(this) {
             if (restoreScheduled) return
             restoreScheduled = true
         }
-        restoreScope.launch { restorePersistedSnapshots(database) }
+        restoreScope.launch {
+            try {
+                restorePersistedSnapshots(database)
+            } catch (cancelled: CancellationException) {
+                restoreReady.complete(Unit)
+                throw cancelled
+            } catch (error: Exception) {
+                DiagnosticLog.e(TAG, "SNAPSHOT_RESTORE_FAILED", error)
+                restoreReady.complete(Unit)
+            }
+        }
     }
 
     private suspend fun restorePersistedSnapshots(database: ArchiveDatabase) {
-        refreshMutex.withLock {
-            val dao = database.archiveDao()
-            dao.getAllMonitorSymbolSnapshots().forEach { snapshot ->
-                restoredData[snapshot.insCode] = RestoredMonitorData(
-                    snapshot = snapshot,
-                    sparkPoints = dao.getMonitorSymbolSparkPoints(snapshot.insCode),
-                    alerts = dao.getMonitorSymbolAlerts(snapshot.insCode)
-                )
+        try {
+            refreshMutex.withLock {
+                val dao = database.archiveDao()
+                dao.getAllMonitorSymbolSnapshots().forEach { snapshot ->
+                    restoredData[snapshot.insCode] = RestoredMonitorData(
+                        snapshot = snapshot,
+                        sparkPoints = dao.getMonitorSymbolSparkPoints(snapshot.insCode),
+                        alerts = dao.getMonitorSymbolAlerts(snapshot.insCode)
+                    )
+                }
+                synchronizeWatchlistLocked()
+                publishActiveSnapshots()
+                DiagnosticLog.i(TAG, "SNAPSHOT_RESTORED active=${mutableSnapshots.value.size}")
             }
-            synchronizeWatchlistLocked()
-            publishActiveSnapshots()
-            DiagnosticLog.i(TAG, "SNAPSHOT_RESTORED persisted=${restoredData.size} active=${mutableSnapshots.value.size}")
+        } finally {
+            restoreReady.complete(Unit)
         }
     }
     private val mutableSnapshots = MutableStateFlow<List<MonitorSymbolSnapshot>>(emptyList())
@@ -153,10 +175,12 @@ object MonitorDataStore {
     }
 
     suspend fun updateAlertConfig(config: AlertConfig) {
+        restoreReady.await()
         refreshMutex.withLock { monitors.values.forEach { it.updateConfig(config) } }
     }
 
     suspend fun syncWatchlist() {
+        restoreReady.await()
         refreshMutex.withLock {
             synchronizeWatchlistLocked()
             publishActiveSnapshots()
@@ -164,6 +188,7 @@ object MonitorDataStore {
     }
 
     suspend fun refreshAll(forceInitial: Boolean = false) {
+        restoreReady.await()
         refreshMutex.withLock {
             synchronizeWatchlistLocked()
             val settings = SettingsRepository.settings.first()

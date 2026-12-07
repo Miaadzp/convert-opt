@@ -209,3 +209,203 @@ data class ArchiveOutboxEvictionAuditEntity(
     @ColumnInfo(name = "deleted_at_ms")
     val deletedAtMs: Long
 )
+
+
+/**
+ * Latest durable market snapshot for one instrument. Scalar market and analysis
+ * values are deliberately stored in typed columns for filtering and querying.
+ */
+@Entity(
+    tableName = "monitor_symbol_snapshots",
+    indices = [Index(value = ["symbol"])]
+)
+data class MonitorSymbolSnapshotEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "ins_code")
+    val insCode: String,
+    val symbol: String,
+    @ColumnInfo(name = "price_last_trade")
+    val priceLastTrade: Double?,
+    @ColumnInfo(name = "price_yesterday")
+    val priceYesterday: Double?,
+    @ColumnInfo(name = "price_total_volume")
+    val priceTotalVolume: Double?,
+    @ColumnInfo(name = "price_c_etaval")
+    val priceCEtaval: String?,
+    @ColumnInfo(name = "price_last_trade_at_ms")
+    val priceLastTradeAtMs: Long?,
+    @ColumnInfo(name = "best_bid_price")
+    val bestBidPrice: Double?,
+    @ColumnInfo(name = "best_bid_qty")
+    val bestBidQty: Double?,
+    @ColumnInfo(name = "best_ask_price")
+    val bestAskPrice: Double?,
+    @ColumnInfo(name = "best_ask_qty")
+    val bestAskQty: Double?,
+    @ColumnInfo(name = "limits_max_price")
+    val limitsMaxPrice: Double?,
+    @ColumnInfo(name = "limits_min_price")
+    val limitsMinPrice: Double?,
+    @ColumnInfo(name = "result_side")
+    val resultSide: String?,
+    @ColumnInfo(name = "result_queue_volume")
+    val resultQueueVolume: Double?,
+    @ColumnInfo(name = "result_queue_change_pct")
+    val resultQueueChangePct: Double?,
+    @ColumnInfo(name = "result_volume_multiple")
+    val resultVolumeMultiple: Double?,
+    @ColumnInfo(name = "search_health_status")
+    val searchHealthStatus: String,
+    @ColumnInfo(name = "search_health_last_success_ms")
+    val searchHealthLastSuccessMs: Long?,
+    @ColumnInfo(name = "search_health_message")
+    val searchHealthMessage: String?,
+    @ColumnInfo(name = "info_health_status")
+    val infoHealthStatus: String,
+    @ColumnInfo(name = "info_health_last_success_ms")
+    val infoHealthLastSuccessMs: Long?,
+    @ColumnInfo(name = "info_health_message")
+    val infoHealthMessage: String?,
+    @ColumnInfo(name = "price_health_status")
+    val priceHealthStatus: String,
+    @ColumnInfo(name = "price_health_last_success_ms")
+    val priceHealthLastSuccessMs: Long?,
+    @ColumnInfo(name = "price_health_message")
+    val priceHealthMessage: String?,
+    @ColumnInfo(name = "best_health_status")
+    val bestHealthStatus: String,
+    @ColumnInfo(name = "best_health_last_success_ms")
+    val bestHealthLastSuccessMs: Long?,
+    @ColumnInfo(name = "best_health_message")
+    val bestHealthMessage: String?,
+    @ColumnInfo(name = "last_complete_cycle_ms")
+    val lastCompleteCycleMs: Long?,
+    @ColumnInfo(name = "level_1_present")
+    val level1Present: Boolean,
+    @ColumnInfo(name = "level_1_number")
+    val level1Number: Int?,
+    @ColumnInfo(name = "level_1_bid_price")
+    val level1BidPrice: Double?,
+    @ColumnInfo(name = "level_1_bid_qty")
+    val level1BidQty: Double?,
+    @ColumnInfo(name = "level_1_bid_order_count")
+    val level1BidOrderCount: Double?,
+    @ColumnInfo(name = "level_1_ask_price")
+    val level1AskPrice: Double?,
+    @ColumnInfo(name = "level_1_ask_qty")
+    val level1AskQty: Double?,
+    @ColumnInfo(name = "level_1_ask_order_count")
+    val level1AskOrderCount: Double?,
+    @ColumnInfo(name = "level_2_present")
+    val level2Present: Boolean,
+    @ColumnInfo(name = "level_2_number")
+    val level2Number: Int?,
+    @ColumnInfo(name = "level_2_bid_price")
+    val level2BidPrice: Double?,
+    @ColumnInfo(name = "level_2_bid_qty")
+    val level2BidQty: Double?,
+    @ColumnInfo(name = "level_2_bid_order_count")
+    val level2BidOrderCount: Double?,
+    @ColumnInfo(name = "level_2_ask_price")
+    val level2AskPrice: Double?,
+    @ColumnInfo(name = "level_2_ask_qty")
+    val level2AskQty: Double?,
+    @ColumnInfo(name = "level_2_ask_order_count")
+    val level2AskOrderCount: Double?,
+    @ColumnInfo(name = "level_3_present")
+    val level3Present: Boolean,
+    @ColumnInfo(name = "level_3_number")
+    val level3Number: Int?,
+    @ColumnInfo(name = "level_3_bid_price")
+    val level3BidPrice: Double?,
+    @ColumnInfo(name = "level_3_bid_qty")
+    val level3BidQty: Double?,
+    @ColumnInfo(name = "level_3_bid_order_count")
+    val level3BidOrderCount: Double?,
+    @ColumnInfo(name = "level_3_ask_price")
+    val level3AskPrice: Double?,
+    @ColumnInfo(name = "level_3_ask_qty")
+    val level3AskQty: Double?,
+    @ColumnInfo(name = "level_3_ask_order_count")
+    val level3AskOrderCount: Double?,
+    @ColumnInfo(name = "level_4_present")
+    val level4Present: Boolean,
+    @ColumnInfo(name = "level_4_number")
+    val level4Number: Int?,
+    @ColumnInfo(name = "level_4_bid_price")
+    val level4BidPrice: Double?,
+    @ColumnInfo(name = "level_4_bid_qty")
+    val level4BidQty: Double?,
+    @ColumnInfo(name = "level_4_bid_order_count")
+    val level4BidOrderCount: Double?,
+    @ColumnInfo(name = "level_4_ask_price")
+    val level4AskPrice: Double?,
+    @ColumnInfo(name = "level_4_ask_qty")
+    val level4AskQty: Double?,
+    @ColumnInfo(name = "level_4_ask_order_count")
+    val level4AskOrderCount: Double?,
+    @ColumnInfo(name = "level_5_present")
+    val level5Present: Boolean,
+    @ColumnInfo(name = "level_5_number")
+    val level5Number: Int?,
+    @ColumnInfo(name = "level_5_bid_price")
+    val level5BidPrice: Double?,
+    @ColumnInfo(name = "level_5_bid_qty")
+    val level5BidQty: Double?,
+    @ColumnInfo(name = "level_5_bid_order_count")
+    val level5BidOrderCount: Double?,
+    @ColumnInfo(name = "level_5_ask_price")
+    val level5AskPrice: Double?,
+    @ColumnInfo(name = "level_5_ask_qty")
+    val level5AskQty: Double?,
+    @ColumnInfo(name = "level_5_ask_order_count")
+    val level5AskOrderCount: Double?
+)
+
+@Entity(
+    tableName = "monitor_symbol_spark_points",
+    primaryKeys = ["ins_code", "timestamp_ms"],
+    foreignKeys = [
+        ForeignKey(
+            entity = MonitorSymbolSnapshotEntity::class,
+            parentColumns = ["ins_code"],
+            childColumns = ["ins_code"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index(value = ["ins_code", "timestamp_ms"])]
+)
+data class MonitorSymbolSparkPointEntity(
+    @ColumnInfo(name = "ins_code")
+    val insCode: String,
+    @ColumnInfo(name = "timestamp_ms")
+    val timestampMs: Long,
+    @ColumnInfo(name = "queue_volume")
+    val queueVolume: Double
+)
+
+@Entity(
+    tableName = "monitor_symbol_alerts",
+    primaryKeys = ["ins_code", "alert_time_ms", "alert_kind"],
+    foreignKeys = [
+        ForeignKey(
+            entity = MonitorSymbolSnapshotEntity::class,
+            parentColumns = ["ins_code"],
+            childColumns = ["ins_code"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index(value = ["ins_code", "alert_time_ms"])]
+)
+data class MonitorSymbolAlertEntity(
+    @ColumnInfo(name = "ins_code")
+    val insCode: String,
+    @ColumnInfo(name = "alert_time_ms")
+    val alertTimeMs: Long,
+    @ColumnInfo(name = "alert_kind")
+    val alertKind: String,
+    @ColumnInfo(name = "alert_text")
+    val alertText: String,
+    @ColumnInfo(name = "alert_code")
+    val alertCode: String
+)

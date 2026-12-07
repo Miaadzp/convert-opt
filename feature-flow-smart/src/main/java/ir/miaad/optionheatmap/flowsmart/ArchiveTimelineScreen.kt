@@ -47,6 +47,7 @@ import ir.miaad.optionheatmap.core.archive.ArchiveHistoryReader
 import ir.miaad.optionheatmap.core.archive.ArchiveReadRepository
 import ir.miaad.optionheatmap.core.archive.ArchiveMinuteBlock
 import ir.miaad.optionheatmap.core.archive.ArchiveTimePolicy
+import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
 import ir.miaad.optionheatmap.core.data.WatchlistItem
 import java.util.Locale
 
@@ -89,14 +90,25 @@ internal fun ArchiveTimelineScreen(
 
     LaunchedEffect(dayKey, database, watchlist) {
         val reader = ArchiveReadRepository(database)
+        var lastTodayOutcome: String? = null
         if (dayKey == null) {
             while (true) {
                 try {
                     day = reader.readToday(watchlist)
                     error = null
+                    val outcome = if (day != null) "OK_WITH_DATA" else "OK_EMPTY"
+                    if (lastTodayOutcome != outcome) {
+                        DiagnosticLog.i("OH-ArchiveUI", "ARCHIVE_TODAY_READ_$outcome activeWatchlist=${watchlist.size}")
+                    }
+                    lastTodayOutcome = outcome
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
+                    val outcome = "ERROR:${failure.javaClass.name}:${failure.message}"
+                    if (lastTodayOutcome != outcome) {
+                        DiagnosticLog.e("OH-ArchiveUI", "ARCHIVE_TODAY_READ_FAILED activeWatchlist=${watchlist.size}", failure)
+                    }
+                    lastTodayOutcome = outcome
                     error = failure.message ?: "خواندن اطلاعات امروز ناموفق بود."
                 } finally {
                     loading = false
@@ -108,10 +120,15 @@ internal fun ArchiveTimelineScreen(
             error = null
             try {
                 day = reader.readArchiveDay(dayKey)
-                if (day == null) error = "برای این تاریخ داده آرشیوی قابل‌نمایش وجود ندارد."
+                DiagnosticLog.i("OH-ArchiveUI", "ARCHIVE_DAY_READ_OK dayKey=$dayKey hasData=${day != null}")
+                if (day == null) {
+                    DiagnosticLog.w("OH-ArchiveUI", "ARCHIVE_DAY_EMPTY dayKey=$dayKey")
+                    error = "برای این تاریخ داده آرشیوی قابل‌نمایش وجود ندارد."
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
+                DiagnosticLog.e("OH-ArchiveUI", "ARCHIVE_DAY_READ_FAILED dayKey=$dayKey", failure)
                 error = failure.message ?: "خواندن آرشیو ناموفق بود."
             } finally {
                 loading = false

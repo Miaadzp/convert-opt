@@ -151,7 +151,7 @@ ${if (logRows.isBlank()) "<div class=\"empty\">در این بازه گزارش �
 <section><div class="section-title"><h2>هشدارهای ثبت‌شده</h2><span class="count">${alerts.size} مورد</span></div>
 ${if (alertRows.isBlank()) "<div class=\"empty\">در این بازه هشداری ثبت نشده است.</div>" else alertRows}</section>
 <div class="note">محدوده خروجی: فایل گزارش جاری و فایل چرخشی قبلی، به‌علاوه تاریخچه هشدارهای ذخیره‌شده. فایل تشخیصی برنامه سقف حجمی و چرخش محدود دارد؛ بنابراین اگر داده‌ای پیش‌تر بر اثر این محدودیت‌ها حذف شده باشد، امکان بازیابی آن در این گزارش وجود ندارد. تاریخچه هشدار نیز مطابق ظرفیت ذخیره‌سازی داخلی برنامه محدود است.</div>
-<footer>Option Heatmap · گزارش فقط‌خواندنی · تولیدشده در ${formatter.format(Date(to))}</footer>
+<footer>Option Heatmap · گزارش فقط‌خواندنی · تولیدشده در ${formatTime(to)}</footer>
 </main></body></html>"""
     }
 

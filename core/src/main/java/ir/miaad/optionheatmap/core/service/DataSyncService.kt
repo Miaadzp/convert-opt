@@ -280,8 +280,8 @@ class DataSyncService : Service() {
                         stopForMonitoringDisabled()
                         return@launch
                     }
-                    // Keep endpoint snapshots current outside the exchange session too.
-                    // MonitorDataStore suppresses queue analysis and alerts while the market is closed.
+                    // Outside the session, refreshAll polls only symbols traded in the last five minutes.
+                    // Holidays allow the app-entry initial fetch only; periodic API requests are skipped.
                     MonitorDataStore.refreshAll()
                     counter++
                     val marketOpen = WorkCalendarRepository.isMarketWindowOpen()

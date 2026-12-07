@@ -12,6 +12,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import ir.miaad.optionheatmap.core.alerts.AlertEntry
+import ir.miaad.optionheatmap.core.alerts.AlertCatalog
 import ir.miaad.optionheatmap.core.monitor.AlertKind
 import ir.miaad.optionheatmap.core.settings.AppSettings
 import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
@@ -80,8 +81,8 @@ object AlertNotificationManager {
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_info_details)
             .setContentTitle(entry.alert.symbol)
-            .setContentText(entry.alert.text)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(entry.alert.text))
+            .setContentText(AlertCatalog.notificationText(entry.alert))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(AlertCatalog.notificationText(entry.alert)))
             .setWhen(entry.alert.timeMs)
             .setShowWhen(true)
             .setAutoCancel(true)

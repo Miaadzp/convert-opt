@@ -33,7 +33,7 @@ fun AlertHistoryScreen(entries: List<AlertEntry>, onBack: () -> Unit) {
         else LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(entries, key = { it.id }) { e ->
                 Column(Modifier.fillMaxWidth().background(MonitorColors.Light).padding(10.dp)) {
-                    Text(e.alert.text, color = MonitorColors.TextMain, fontSize = 12.sp)
+                    Text("${e.alert.code.value} | ${e.alert.text}", color = MonitorColors.TextMain, fontSize = 12.sp)
                     Text(SimpleDateFormat("yyyy/MM/dd HH:mm:ss", Locale.US)
                         .apply { timeZone = TimeZone.getTimeZone("Asia/Tehran") }
                         .format(Date(e.alert.timeMs)), color = MonitorColors.TextDim, fontSize = 10.sp)

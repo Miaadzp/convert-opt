@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.SystemClock
 import ir.miaad.optionheatmap.core.monitor.Alert
 import ir.miaad.optionheatmap.core.monitor.AlertKind
+import ir.miaad.optionheatmap.core.monitor.AlertCode
 import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
 import ir.miaad.optionheatmap.core.notifications.AlertFeedbackManager
 import ir.miaad.optionheatmap.core.notifications.AlertNotificationManager
@@ -67,7 +68,10 @@ object AlertCenter {
                     for (i in 0 until array.length()) {
                         val o = array.optJSONObject(i) ?: continue
                         val kind = runCatching { AlertKind.valueOf(o.optString("kind")) }.getOrNull() ?: continue
-                        val alert = Alert(o.optLong("time"), o.optString("symbol"), kind, o.optString("text"))
+                        val text = o.optString("text")
+                        val code = AlertCode.fromValue(o.optString("code"))
+                            ?: AlertCatalog.legacyCode(kind, text)
+                        val alert = Alert(o.optLong("time"), o.optString("symbol"), kind, text, code)
                         add(AlertEntry(o.optString("id"), alert, stableId(alert)))
                     }
                 }.take(MAX_HISTORY)
@@ -182,7 +186,7 @@ object AlertCenter {
     private fun stableId(alert: Alert): String {
         val marketDate = Instant.ofEpochMilli(alert.timeMs)
             .atZone(ZoneId.of("Asia/Tehran")).toLocalDate().toString()
-        val value = "$marketDate|${alert.timeMs}|${alert.symbol}|${alert.kind.name}|${alert.text}"
+        val value = "$marketDate|${alert.timeMs}|${alert.symbol}|${alert.kind.name}|${alert.code.value}|${alert.text}"
         return MessageDigest.getInstance("SHA-256")
             .digest(value.toByteArray(Charsets.UTF_8))
             .joinToString("") { byte -> (byte.toInt() and 0xff).toString(16).padStart(2, '0') }
@@ -209,7 +213,7 @@ object AlertCenter {
             val array = JSONArray()
             historyState.value.forEach { e ->
                 array.put(JSONObject().put("id", e.id).put("time", e.alert.timeMs)
-                    .put("symbol", e.alert.symbol).put("kind", e.alert.kind.name).put("text", e.alert.text))
+                    .put("symbol", e.alert.symbol).put("kind", e.alert.kind.name).put("code", e.alert.code.value).put("text", e.alert.text))
             }
             preferences?.edit()?.putString(KEY, array.toString())?.apply()
         } catch (error: Exception) {

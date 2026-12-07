@@ -25,6 +25,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.sp
 import ir.miaad.optionheatmap.core.notifications.AlertNotificationStatus
+import ir.miaad.optionheatmap.core.alerts.AlertCatalog
 import ir.miaad.optionheatmap.core.settings.AppSettings
 import java.util.Locale
 
@@ -68,7 +69,7 @@ fun SettingsScreen(
         smartMidRefreshValue !in 30..300 -> "مقدار مجاز: 30 تا 300 ثانیه"
         else -> null
     }
-    val labels = listOf("هشدارها", "اعلانات", "نمایش", "داده‌ها")
+    val labels = listOf("هشدارها", "اعلانات", "نمایش", "داده‌ها", "Help")
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("تنظیمات", fontSize = 18.sp)
@@ -121,7 +122,7 @@ fun SettingsScreen(
                 }
                 Text("سقف نمایش همیشه ۵ هشدار است.", fontSize = 11.sp)
             }
-            else -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            3 -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("فاصله اجرای مستقل موتورهای کوتاه", fontSize = 12.sp)
                 OutlinedTextField(
                     value = flowRefreshText,
@@ -152,6 +153,20 @@ fun SettingsScreen(
                 smartMidRefreshError?.let { Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.error, fontSize = 10.sp) }
                 Text("هر دو موتور میان‌مدت: پیش‌فرض 60، محدوده 30 تا 300", fontSize = 10.sp)
                 Text("این فاصله فقط ثبت نمونه را تنظیم می‌کند؛ دریافت داده از موتور کوتاه است.", fontSize = 10.sp)
+            }
+            else -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("راهنمای کدهای هشدار", fontSize = 15.sp)
+                AlertCatalog.definitions.forEach { definition ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(definition.code.value, fontSize = 13.sp)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("${definition.type} — ${definition.description}", fontSize = 11.sp)
+                        }
+                    }
+                }
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {

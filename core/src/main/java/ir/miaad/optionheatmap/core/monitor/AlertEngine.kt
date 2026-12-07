@@ -9,7 +9,8 @@ data class Alert(
     val timeMs: Long,
     val symbol: String,
     val kind: AlertKind,
-    val text: String
+    val text: String,
+    val code: AlertCode
 )
 
 data class AlertConfig(
@@ -62,11 +63,11 @@ class SymbolMonitor(
         val t = input.timeMs
         val alerts = ArrayList<Alert>()
 
-        fun fire(kind: AlertKind, text: String) {
+        fun fire(kind: AlertKind, code: AlertCode, text: String) {
             val last = lastFire[kind]
             if (last != null && t - last < config.cooldownMs) return
             lastFire[kind] = t
-            alerts.add(Alert(t, symbol, kind, text))
+            alerts.add(Alert(t, symbol, kind, text, code))
         }
 
         // ---------- صف ----------
@@ -85,6 +86,7 @@ class SymbolMonitor(
         if (ps != null && ps != QueueSide.NONE && side == QueueSide.NONE) {
             fire(
                 AlertKind.QUEUE_GONE,
+                if (ps == QueueSide.BUY) AlertCode.Q5 else AlertCode.S5,
                 "صف ${sideName(ps)} $symbol تموم شد! (قبلاً ${shortNum(prevQ)})"
             )
         }
@@ -94,18 +96,22 @@ class SymbolMonitor(
             val peak = queuePts.maxOf { it.q }
             val d60 = if (peak > 0) (peak - q) / peak * 100.0 else 0.0
             val kind = if (side == QueueSide.BUY) AlertKind.QUEUE_BUY_DROP else AlertKind.QUEUE_SELL_DROP
+            val fastCode = if (side == QueueSide.BUY) AlertCode.Q1 else AlertCode.S2
+            val peakCode = if (side == QueueSide.BUY) AlertCode.Q3 else AlertCode.S4
             val what = if (side == QueueSide.BUY) "دارن می‌فروشن" else "دارن می‌خرن"
             val name = sideName(side)
             if (d10 >= config.dropShortPct) {
                 val secs = ((t - prevPt.t) / 1000.0).roundToInt()
                 fire(
                     kind,
+                    fastCode,
                     "صف $name $symbol در $secs ثانیه ${String.format(Locale.US, "%.0f", d10)}% کم شد " +
                         "(${shortNum(prevPt.q)} ← ${shortNum(q)}) — $what"
                 )
             } else if (d60 >= config.dropPeakPct) {
                 fire(
                     kind,
+                    peakCode,
                     "صف $name $symbol از اوج 1 دقیقه‌ی اخیر ${String.format(Locale.US, "%.0f", d60)}% کم شده " +
                         "(${shortNum(peak)} ← ${shortNum(q)}) — $what"
                 )
@@ -151,6 +157,7 @@ class SymbolMonitor(
                             if (rateCur > 0 && m >= config.volumeMultiple) {
                                 fire(
                                     AlertKind.VOLUME_SPIKE,
+                                    AlertCode.V5,
                                     "حجم معامله‌ی $symbol در 10 ثانیه‌ی اخیر " +
                                         "${String.format(Locale.US, "%.1f", m)} برابر میانگین " +
                                         "${span.roundToInt()} ثانیه‌ی قبلش بود " +

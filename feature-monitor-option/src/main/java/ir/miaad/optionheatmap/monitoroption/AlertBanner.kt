@@ -85,6 +85,7 @@ fun AlertBanner(
             }
         }
     }
+    return "${a.code.value} $summary"
 }
 
 private fun occurrenceTime(timeMs: Long): String =
@@ -95,7 +96,7 @@ private fun occurrenceTime(timeMs: Long): String =
 private fun compactText(entry: AlertEntry): String {
     val a = entry.alert
     val raw = a.text
-    return when (a.kind) {
+    val summary = when (a.kind) {
         AlertKind.QUEUE_BUY_DROP, AlertKind.QUEUE_SELL_DROP -> {
             val side = if (a.kind == AlertKind.QUEUE_BUY_DROP) "خرید" else "فروش"
             val pct = Regex("([0-9]+(?:\\.[0-9]+)?)%").find(raw)?.value.orEmpty()

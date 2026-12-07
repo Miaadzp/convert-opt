@@ -85,7 +85,6 @@ fun AlertBanner(
             }
         }
     }
-    return "${a.code.value} $summary"
 }
 
 private fun occurrenceTime(timeMs: Long): String =
@@ -115,4 +114,5 @@ private fun compactText(entry: AlertEntry): String {
             "${a.symbol}: جهش حجم ${multiple}x ($volumes)"
         }
     }
+    return "${a.code.value} $summary"
 }

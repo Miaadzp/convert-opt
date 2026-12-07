@@ -1,0 +1,41 @@
+name: Build b4 Calendar Test APK
+
+on:
+  push:
+    branches: [ b4 ]
+    paths:
+      - "app/src/main/assets/calendar/**"
+      - "core/src/main/java/ir/miaad/optionheatmap/core/calendar/WorkCalendarRepository.kt"
+      - ".github/workflows/build-b4-calendar.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-debug:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: "17"
+          distribution: temurin
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x gradlew
+
+      - name: Build Debug APK
+        run: ./gradlew assembleDebug --stacktrace
+
+      - name: Upload Debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-debug-b4-calendar
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error

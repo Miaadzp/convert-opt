@@ -2,7 +2,7 @@ name: Publish public calendar
 
 on:
   push:
-    branches: [ b3 ]
+    branches: [ lewis, b3 ]
     paths:
       - 'calendar/**'
       - '.github/workflows/publish-calendar.yml'

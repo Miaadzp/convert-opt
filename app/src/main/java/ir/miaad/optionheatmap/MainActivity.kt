@@ -17,6 +17,7 @@ import ir.miaad.optionheatmap.core.settings.SettingsRepository
 import ir.miaad.optionheatmap.core.data.WatchlistRepository
 import ir.miaad.optionheatmap.core.settings.SymbolAlertSettingsRepository
 import ir.miaad.optionheatmap.core.service.DataSyncService
+import ir.miaad.optionheatmap.core.monitor.MonitorDataStore
 import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.flow.first
@@ -49,6 +50,7 @@ class MainActivity : ComponentActivity() {
         SettingsRepository.initialize(this)
         WorkCalendarRepository.initialize(this)
         WatchlistRepository.initialize(this)
+        MonitorDataStore.initialize(this)
         SymbolAlertSettingsRepository.initialize(this)
         AlertCenter.initialize(this)
 

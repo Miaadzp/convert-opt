@@ -112,10 +112,11 @@ fun MonitorScreen(
     onSymbolLongPress: (MonitorRow) -> Unit = {},
     feedbackMasterEnabled: Boolean = true,
     onFeedbackMasterChange: (Boolean) -> Unit = {},
-    onWatchlistClick: () -> Unit = {}
+    onWatchlistClick: () -> Unit = {},
+    onExportReports: () -> Unit = {}
 ) {
     Column(Modifier.fillMaxSize().background(MonitorColors.Dark)) {
-        TopBar(feedbackMasterEnabled, onFeedbackMasterChange, onSettingsClick, onHistoryClick, onWatchlistClick)
+        TopBar(feedbackMasterEnabled, onFeedbackMasterChange, onSettingsClick, onHistoryClick, onWatchlistClick, onExportReports)
         AlertBanner(alerts, alertFontSp, animationDurationMs, timerActive, onClearAllAlerts)
         HeaderRow()
         if (rows.isEmpty()) {
@@ -138,7 +139,8 @@ private fun TopBar(
     onFeedbackMasterChange: (Boolean) -> Unit,
     onSettingsClick: () -> Unit,
     onHistoryClick: () -> Unit,
-    onWatchlistClick: () -> Unit
+    onWatchlistClick: () -> Unit,
+    onExportReports: () -> Unit
 ) {
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(8.dp),
@@ -156,6 +158,7 @@ private fun TopBar(
         TopButton("فهرست هشدارها", onClick = onHistoryClick)
         TopButton("ساختار رصد", onClick = {})
         TopButton("واچ‌لیست", onClick = onWatchlistClick)
+        TopButton("گزارش ۲۴ ساعت", accent = true, onClick = onExportReports)
     }
 }
 

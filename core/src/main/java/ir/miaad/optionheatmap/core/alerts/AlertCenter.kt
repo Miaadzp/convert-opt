@@ -183,10 +183,10 @@ object AlertCenter {
         promoteWaiting()
     }
 
-    private fun stableId(alert: Alert): String {
+    internal fun stableId(alert: Alert): String {
         val marketDate = Instant.ofEpochMilli(alert.timeMs)
             .atZone(ZoneId.of("Asia/Tehran")).toLocalDate().toString()
-        val value = "$marketDate|${alert.timeMs}|${alert.symbol}|${alert.kind.name}|${alert.code.value}|${alert.text}"
+        val value = "$marketDate|${alert.timeMs}|${alert.symbol}|${alert.kind.name}|${alert.text}"
         return MessageDigest.getInstance("SHA-256")
             .digest(value.toByteArray(Charsets.UTF_8))
             .joinToString("") { byte -> (byte.toInt() and 0xff).toString(16).padStart(2, '0') }

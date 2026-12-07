@@ -75,29 +75,22 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             val settings = SettingsRepository.settings.first()
             val serviceActive = DataSyncService.isServiceActive()
-            if (settings.monitoringRequested && !serviceActive) {
-                val stopReason = SettingsRepository.readServiceStopReason()
-                DiagnosticLog.i(
-                    TAG,
-                    "Foreground return: requested=${settings.monitoringRequested} runtimeActive=$serviceActive persistedActive=${settings.monitoringEnabled} stopReason=${stopReason ?: "none"}"
-                )
-                startDataService()
-            } else if (!settings.monitoringRequested) {
+            if (settings.monitoringRequested) {
+                if (!serviceActive) {
+                    val stopReason = SettingsRepository.readServiceStopReason()
+                    DiagnosticLog.i(
+                        TAG,
+                        "Foreground return: requested=${settings.monitoringRequested} runtimeActive=$serviceActive persistedActive=${settings.monitoringEnabled} stopReason=${stopReason ?: "none"}"
+                    )
+                }
+                DataSyncService.requestInitialRefresh(this@MainActivity)
+            } else {
                 DataSyncService.requestStop(this@MainActivity)
             }
         }
     }
 
-    private fun startDataService() {
-        try {
-            DiagnosticLog.i(TAG, "Checking DataSyncService on foreground return")
-            DataSyncService.requestStart(this)
-        } catch (error: Exception) {
-            DiagnosticLog.e(TAG, "Could not start DataSyncService", error)
-        }
-    }
-
-    private companion object {
+remove old start helper    private companion object {
         const val TAG = "OH-DIAG-Main"
     }
 }

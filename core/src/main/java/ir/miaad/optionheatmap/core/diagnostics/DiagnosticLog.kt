@@ -141,10 +141,10 @@ footer{text-align:center;color:var(--muted);font-size:11px;padding:24px}
 <header class="hero"><h1>گزارش جامع وضعیت برنامه</h1><div class="sub">خلاصه گزارش‌های تشخیصی و هشدارهای ذخیره‌شده در ۲۴ ساعت اخیر</div>
 <div class="sub">از ${formatTime(from)} تا ${formatTime(to)} · منطقه زمانی تهران</div></header>
 <div class="stats">
-<div class="stat"><strong>${records.length}</strong><span>رویداد تشخیصی</span></div>
+<div class="stat"><strong>${records.size}</strong><span>رویداد تشخیصی</span></div>
 <div class="stat"><strong style="color:var(--red)">${errors}</strong><span>خطا</span></div>
 <div class="stat"><strong style="color:var(--orange)">${warnings}</strong><span>هشدار سیستمی</span></div>
-<div class="stat"><strong style="color:var(--green)">${alerts.length}</strong><span>هشدار ثبت‌شده بازار</span></div>
+<div class="stat"><strong style="color:var(--green)">${alerts.size}</strong><span>هشدار ثبت‌شده بازار</span></div>
 </div>
 <section><div class="section-title"><h2>گزارش‌های تشخیصی برنامه</h2><span class="count">${info} اطلاع‌رسانی · ${warnings} هشدار · ${errors} خطا</span></div>
 ${if (logRows.isBlank()) "<div class=\"empty\">در این بازه گزارش تشخیصی ذخیره‌شده‌ای پیدا نشد.</div>" else logRows}</section>

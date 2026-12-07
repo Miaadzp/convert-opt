@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
+import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
 
 data class WatchlistItem(
     val insCode: String,
@@ -38,8 +39,10 @@ object WatchlistRepository {
                     add(WatchlistItem(code, symbol, row.optString("fullName"), row.optBoolean("enabled", true)))
                 }
             }.distinctBy { it.insCode }
-        }.getOrDefault(emptyList())
+        }.onFailure { DiagnosticLog.e("OH-Watchlist", "WATCHLIST_RESTORE_FAILED using_empty_list=true", it) }
+            .getOrDefault(emptyList())
         mutableItems.value = restored
+        DiagnosticLog.i("OH-Watchlist", "WATCHLIST_RESTORED count=${restored.size} enabled=${restored.count { it.enabled }}")
         persistLocked(restored)
     }
 
@@ -77,7 +80,12 @@ object WatchlistRepository {
                 .put("enabled", item.enabled))
         }
         val saved = preferences?.edit()?.putString(KEY, array.toString())?.commit() ?: false
-        if (saved) mutableItems.value = value
+        if (saved) {
+            mutableItems.value = value
+            DiagnosticLog.i("OH-Watchlist", "WATCHLIST_PERSISTED total=${value.size} enabled=${value.count { it.enabled }}")
+        } else {
+            DiagnosticLog.e("OH-Watchlist", "WATCHLIST_PERSIST_FAILED requestedTotal=${value.size}")
+        }
         return saved
     }
 }

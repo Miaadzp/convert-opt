@@ -182,4 +182,29 @@ interface ArchiveDao {
 
     @Query("DELETE FROM archive_days WHERE day_key IN (:dayKeys)")
     suspend fun deleteDays(dayKeys: List<String>): Int
+
+    @Upsert
+    suspend fun upsertMonitorSymbolSnapshot(entity: MonitorSymbolSnapshotEntity)
+
+    @Query("SELECT * FROM monitor_symbol_snapshots ORDER BY symbol COLLATE NOCASE ASC")
+    suspend fun getAllMonitorSymbolSnapshots(): List<MonitorSymbolSnapshotEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertMonitorSymbolSparkPoints(entities: List<MonitorSymbolSparkPointEntity>)
+
+    @Query("SELECT * FROM monitor_symbol_spark_points WHERE ins_code = :insCode ORDER BY timestamp_ms ASC")
+    suspend fun getMonitorSymbolSparkPoints(insCode: String): List<MonitorSymbolSparkPointEntity>
+
+    @Query("DELETE FROM monitor_symbol_spark_points WHERE ins_code = :insCode")
+    suspend fun deleteMonitorSymbolSparkPoints(insCode: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertMonitorSymbolAlerts(entities: List<MonitorSymbolAlertEntity>)
+
+    @Query("SELECT * FROM monitor_symbol_alerts WHERE ins_code = :insCode ORDER BY alert_time_ms ASC")
+    suspend fun getMonitorSymbolAlerts(insCode: String): List<MonitorSymbolAlertEntity>
+
+    @Query("DELETE FROM monitor_symbol_alerts WHERE ins_code = :insCode")
+    suspend fun deleteMonitorSymbolAlerts(insCode: String)
+
 }

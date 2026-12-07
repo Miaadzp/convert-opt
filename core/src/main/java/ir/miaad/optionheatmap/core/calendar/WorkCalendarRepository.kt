@@ -150,7 +150,7 @@ object WorkCalendarRepository {
 
     fun isMarketWindowOpen(now: ZonedDateTime = ZonedDateTime.now(tehranZone)): Boolean {
         if (now.hour * 3600 + now.minute * 60 + now.second < 8 * 3600 + 44 * 60) return false
-        if (now.hour * 3600 + now.minute * 60 + now.second >= 12 * 3600 + 32 * 60) return false
+        if (now.hour * 3600 + now.minute * 60 + now.second >= 13 * 3600) return false
         val date = jalaliDate(now.toInstant().toEpochMilli())
         if (isWeekend(date)) return false
         val current = state.value

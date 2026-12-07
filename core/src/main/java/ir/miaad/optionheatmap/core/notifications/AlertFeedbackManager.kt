@@ -8,6 +8,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import org.json.JSONArray
+import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
 
 /** One process-wide path for alert sound and vibration. */
 object AlertFeedbackManager {
@@ -28,7 +29,7 @@ object AlertFeedbackManager {
                     val id = array.optString(i)
                     if (id.isNotBlank()) processedIds.add(id)
                 }
-            }
+            }.onFailure { DiagnosticLog.e("OH-AlertFeedback", "FEEDBACK_HISTORY_RESTORE_FAILED", it) }
         }
         initialized = true
     }
@@ -50,7 +51,10 @@ object AlertFeedbackManager {
                 if (saved) {
                     processedIds.add(alertId)
                     true
-                } else false
+                } else {
+                    DiagnosticLog.e("OH-AlertFeedback", "FEEDBACK_ID_CLAIM_PERSIST_FAILED alertId=$alertId")
+                    false
+                }
             }
         }
         if (!claimed) return
@@ -70,7 +74,7 @@ object AlertFeedbackManager {
                         ringtone.play()
                     }
                 }
-            }
+            }.onFailure { DiagnosticLog.e("OH-AlertFeedback", "ALERT_SOUND_PLAYBACK_FAILED alertId=$alertId", it) }
         }
 
         if (vibrationEnabled) {
@@ -85,7 +89,7 @@ object AlertFeedbackManager {
                     @Suppress("DEPRECATION")
                     vibrator.vibrate(VibrationEffect.createOneShot(180L, VibrationEffect.DEFAULT_AMPLITUDE), attributes)
                 }
-            }
+            }.onFailure { DiagnosticLog.e("OH-AlertFeedback", "ALERT_VIBRATION_FAILED alertId=$alertId", it) }
         }
     }
 }

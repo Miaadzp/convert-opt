@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import java.io.IOException
+import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
 
 private val Context.optionSettingsDataStore by preferencesDataStore(name = "option_heatmap_settings")
 
@@ -66,7 +67,14 @@ object SettingsRepository {
 
     val settings: Flow<AppSettings>
         get() = requireNotNull(store) { "Initialize SettingsRepository first" }.data
-            .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+            .catch {
+                if (it is IOException) {
+                    DiagnosticLog.e("OH-Settings", "SETTINGS_READ_FAILED using_defaults=true", it)
+                    emit(emptyPreferences())
+                } else {
+                    throw it
+                }
+            }
             .map { p ->
                 AppSettings(
                     p[shortKey] ?: 10.0, p[peakKey] ?: 20.0, p[volumeKey] ?: 3.0,

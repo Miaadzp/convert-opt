@@ -131,6 +131,7 @@ object MonitorDataStore {
             }
             publishActiveSnapshots()
             DiagnosticLog.i(TAG, "SNAPSHOT_PUBLISHED count=${mutableSnapshots.value.size}")
+            DiagnosticLog.i(TAG, "REFRESH_COMPLETE cycle_id=$cycleId durationMs=${System.currentTimeMillis() - cycleStartedAt} activeCount=${activeItems.size} dueCount=${dueItems.size}")
         }
     }
 
@@ -151,7 +152,19 @@ object MonitorDataStore {
 
     private fun publishActiveSnapshots() {
         val activeItems = WatchlistRepository.items.value.filter { it.enabled }
-        mutableSnapshots.value = activeItems.mapNotNull { states[it.insCode]?.snapshot() }
+        val published = activeItems.mapNotNull { states[it.insCode]?.snapshot() }
+        mutableSnapshots.value = published
+        val incomplete = published.filter { it.price == null || it.best == null || it.limits == null }
+        val missingStates = activeItems.size - published.size
+        when {
+            activeItems.isEmpty() -> DiagnosticLog.w(TAG, "SNAPSHOT_HEALTH unavailable reason=no_enabled_watchlist_symbols")
+            missingStates > 0 -> DiagnosticLog.e(TAG, "SNAPSHOT_HEALTH missingStates=$missingStates expected=${activeItems.size} published=${published.size}")
+            incomplete.isNotEmpty() -> DiagnosticLog.w(TAG, "SNAPSHOT_HEALTH incomplete=${incomplete.size}/${activeItems.size} symbols=" +
+                incomplete.joinToString { snapshot ->
+                    "${snapshot.symbol}(price=${snapshot.price != null},best=${snapshot.best != null},limits=${snapshot.limits != null},priceStatus=${snapshot.priceHealth.status},bestStatus=${snapshot.bestHealth.status},infoStatus=${snapshot.infoHealth.status})"
+                })
+            else -> DiagnosticLog.i(TAG, "SNAPSHOT_HEALTH complete=${published.size}/${activeItems.size}")
+        }
     }
 
     private suspend fun refreshSymbol(
@@ -160,9 +173,15 @@ object MonitorDataStore {
         cycleStartedAtMs: Long
     ) {
         val insCode = state.insCode
-        if (!WatchlistRepository.isActive(insCode) || !SettingsRepository.settings.first().monitoringEnabled) return
+        if (!WatchlistRepository.isActive(insCode) || !SettingsRepository.settings.first().monitoringEnabled) {
+            DiagnosticLog.i(TAG, "SYMBOL_REFRESH_SKIPPED cycle_id=$cycleId symbol=${state.symbol} reason=inactive_or_monitor_off")
+            return
+        }
         val marketWindowOpen = WorkCalendarRepository.isMarketWindowOpen()
-        if (!marketWindowOpen) state.result = null
+        if (!marketWindowOpen) {
+            state.result = null
+            DiagnosticLog.i(TAG, "QUEUE_ANALYSIS_UNAVAILABLE cycle_id=$cycleId symbol=${state.symbol} reason=outside_market_window")
+        }
 
         // Every attempt fetches all three endpoints afresh. Each successful endpoint is applied independently.
         val attempt = receiver.receive(cycleId, state.symbol, insCode, cycleStartedAtMs)
@@ -196,6 +215,13 @@ object MonitorDataStore {
                 "infoApplied=${successfulData.limits != null} " +
                 "priceApplied=${successfulData.price != null} " +
                 "bestApplied=${successfulData.best != null} complete=${attempt.complete}"
+        )
+        DiagnosticLog.i(
+            TAG,
+            "ENDPOINT_HEALTH cycle_id=$cycleId symbol=${state.symbol} " +
+                "info(success=${attempt.info.success},http=${attempt.info.httpCode},durationMs=${attempt.info.finishedAtMs - attempt.info.startedAtMs},error=${attempt.info.errorMessage}) " +
+                "price(success=${attempt.price.success},http=${attempt.price.httpCode},durationMs=${attempt.price.finishedAtMs - attempt.price.startedAtMs},error=${attempt.price.errorMessage}) " +
+                "best(success=${attempt.best.success},http=${attempt.best.httpCode},durationMs=${attempt.best.finishedAtMs - attempt.best.startedAtMs},error=${attempt.best.errorMessage})"
         )
 
         if (!attempt.complete) {
@@ -243,7 +269,12 @@ object MonitorDataStore {
         if (WatchlistRepository.isActive(insCode) && SettingsRepository.settings.first().monitoringEnabled) {
             AlertCenter.publish(output.alerts, insCode)
         }
-        DiagnosticLog.i(TAG, "ANALYSIS_UPDATED cycle_id=$cycleId symbol=${state.symbol} insCode=$insCode time=$now queueVolume=${output.queueVolume}")
+        DiagnosticLog.i(
+            TAG,
+            "ANALYSIS_UPDATED cycle_id=$cycleId symbol=${state.symbol} insCode=$insCode time=$now " +
+                "queueVolume=${output.queueVolume} queueChangePct=${output.queueChangePct} volumeMultiple=${output.volumeMultiple} " +
+                "side=${output.side} tradable=${state.price?.cEtaval?.let { QueueLogic.isTradable(it) }} alerts=${output.alerts.size}"
+        )
     }
 
     private fun ApiAttemptStatus.toHealth(previousSuccess: Long?): ApiHealth =
@@ -270,7 +301,7 @@ object MonitorDataStore {
         val causes = generateSequence(error) { it.cause }
             .map { "${it.javaClass.name}: ${it.message}" }
             .joinToString(" <- ")
-        DiagnosticLog.e(TAG, "API_FAILURE symbol=$symbol api=$api exception=${error.javaClass.name} message=${error.message} causes=$causes\n${DiagnosticLog.stackTrace(error)}")
+        DiagnosticLog.e(TAG, "SYMBOL_CYCLE_FAILED symbol=$symbol stage=$api exception=${error.javaClass.name} message=${error.message} causes=$causes\n${DiagnosticLog.stackTrace(error)}")
     }
 
     private fun ApiHealth.pending() = copy(

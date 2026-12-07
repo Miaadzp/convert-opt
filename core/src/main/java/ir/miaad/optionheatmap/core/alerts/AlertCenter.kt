@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.SystemClock
 import ir.miaad.optionheatmap.core.monitor.Alert
 import ir.miaad.optionheatmap.core.monitor.AlertKind
+import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
 import ir.miaad.optionheatmap.core.notifications.AlertFeedbackManager
 import ir.miaad.optionheatmap.core.notifications.AlertNotificationManager
 import ir.miaad.optionheatmap.core.settings.SettingsRepository
@@ -71,7 +72,7 @@ object AlertCenter {
                     }
                 }.take(MAX_HISTORY)
                 historyState.value = restored
-            }
+            }.onFailure { DiagnosticLog.e("OH-Alerts", "ALERT_HISTORY_RESTORE_FAILED", it) }
         }
         val processedRaw = preferences?.getString(PROCESSED_KEY, null)
         if (!processedRaw.isNullOrBlank()) {
@@ -81,7 +82,7 @@ object AlertCenter {
                     val id = array.optString(i)
                     if (id.isNotBlank()) processedIds.add(id)
                 }
-            }
+            }.onFailure { DiagnosticLog.e("OH-Alerts", "ALERT_PROCESSED_IDS_RESTORE_FAILED", it) }
         }
     }
 
@@ -126,9 +127,10 @@ object AlertCenter {
                     if (symbolSettings.systemNotificationEnabled && entry in notificationEntries) {
                         AlertNotificationManager.post(context, entry, settings)
                     }
-                }
+                }.onFailure { DiagnosticLog.e("OH-Alerts", "ALERT_FEEDBACK_DISPATCH_FAILED alertId=${entry.notificationKey} symbol=${entry.alert.symbol}", it) }
             }
         }
+        DiagnosticLog.i("OH-Alerts", "ALERTS_PUBLISHED count=${added.size} inAppEnabled=${symbolSettings.inAppEnabled} systemEnabled=${symbolSettings.systemNotificationEnabled} visible=${visibleState.value.size} waiting=${waiting.size} notificationCandidates=${notificationEntries.size}")
     }
 
     fun startTimer(id: String): Long? = synchronized(lock) {
@@ -149,15 +151,19 @@ object AlertCenter {
         if (visibleState.value.none { it.id == id }) return@synchronized
         startedAt.remove(id)
         remainingMs.remove(id)
+        val removed = visibleState.value.firstOrNull { it.id == id }
         visibleState.value = visibleState.value.filterNot { it.id == id }
+        DiagnosticLog.i("OH-Alerts", "ALERT_EXPIRED id=$id symbol=${removed?.alert?.symbol ?: "unknown"}")
         promoteWaiting()
     }
 
     fun clearAll() = synchronized(lock) {
         visibleState.value.forEach { remainingMs.remove(it.id); startedAt.remove(it.id) }
         waiting.forEach { remainingMs.remove(it.id); startedAt.remove(it.id) }
+        val removedCount = visibleState.value.size + waiting.size
         visibleState.value = emptyList()
         waiting.clear()
+        DiagnosticLog.i("OH-Alerts", "ALERTS_CLEARED count=$removedCount")
     }
 
     fun dismiss(id: String) = expire(id)
@@ -183,9 +189,13 @@ object AlertCenter {
     }
 
     private fun persistProcessedIds() {
-        val array = JSONArray()
-        processedIds.forEach { id -> array.put(id) }
-        preferences?.edit()?.putString(PROCESSED_KEY, array.toString())?.apply()
+        try {
+            val array = JSONArray()
+            processedIds.forEach { id -> array.put(id) }
+            preferences?.edit()?.putString(PROCESSED_KEY, array.toString())?.apply()
+        } catch (error: Exception) {
+            DiagnosticLog.e("OH-Alerts", "ALERT_PROCESSED_IDS_PERSIST_FAILED count=${processedIds.size}", error)
+        }
     }
 
     private fun promoteWaiting() {
@@ -195,11 +205,15 @@ object AlertCenter {
     }
 
     private fun persistHistory() {
-        val array = JSONArray()
-        historyState.value.forEach { e ->
-            array.put(JSONObject().put("id", e.id).put("time", e.alert.timeMs)
-                .put("symbol", e.alert.symbol).put("kind", e.alert.kind.name).put("text", e.alert.text))
+        try {
+            val array = JSONArray()
+            historyState.value.forEach { e ->
+                array.put(JSONObject().put("id", e.id).put("time", e.alert.timeMs)
+                    .put("symbol", e.alert.symbol).put("kind", e.alert.kind.name).put("text", e.alert.text))
+            }
+            preferences?.edit()?.putString(KEY, array.toString())?.apply()
+        } catch (error: Exception) {
+            DiagnosticLog.e("OH-Alerts", "ALERT_HISTORY_PERSIST_FAILED count=${historyState.value.size}", error)
         }
-        preferences?.edit()?.putString(KEY, array.toString())?.apply()
     }
 }

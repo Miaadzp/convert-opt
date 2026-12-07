@@ -32,8 +32,12 @@ class MainActivity : ComponentActivity() {
 
     private val createReportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         if (uri != null) {
+            DiagnosticLog.i(TAG, "DIAGNOSTIC_EXPORT_STARTED")
             val saved = DiagnosticLog.export(this, uri)
+            DiagnosticLog.i(TAG, "DIAGNOSTIC_EXPORT_FINISHED success=$saved")
             Toast.makeText(this, if (saved) "گزارش تشخیصی ذخیره شد" else "ذخیره گزارش ناموفق بود", Toast.LENGTH_LONG).show()
+        } else {
+            DiagnosticLog.w(TAG, "DIAGNOSTIC_EXPORT_CANCELLED")
         }
     }
 
@@ -41,6 +45,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         DiagnosticLog.initialize(this)
+        DiagnosticLog.i(TAG, "APP_CREATED sdk=${Build.VERSION.SDK_INT} packageVersion=1.0")
         SettingsRepository.initialize(this)
         WorkCalendarRepository.initialize(this)
         WatchlistRepository.initialize(this)
@@ -66,6 +71,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        DiagnosticLog.i(TAG, "APP_RESUMED")
         lifecycleScope.launch {
             val settings = SettingsRepository.settings.first()
             val serviceActive = DataSyncService.isServiceActive()

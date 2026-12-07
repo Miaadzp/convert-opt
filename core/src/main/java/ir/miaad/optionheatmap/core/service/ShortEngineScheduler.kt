@@ -63,6 +63,7 @@ class ShortEngineScheduler(
     private val flowMidRefreshSeconds = MutableStateFlow(60)
     private val smartMoneyMidRefreshSeconds = MutableStateFlow(60)
     private var supervisor: Job? = null
+    private val lastObservedArchiveMinute = HashMap<String, Pair<String, Int>>()
 
     init {
         require(intervalScale > 0.0) { "intervalScale must be positive" }
@@ -120,11 +121,18 @@ class ShortEngineScheduler(
         processItem: suspend (WatchlistItem) -> Unit
     ) {
         val targetIntervalMs = intervalMs(refreshSeconds)
+        DiagnosticLog.i("OH-ShortEngines", "ENGINE_LOOP_STARTED engine=$engineName refreshSeconds=$refreshSeconds targetIntervalMs=$targetIntervalMs")
         while (kotlin.coroutines.coroutineContext.isActive) {
             val cycleStartedAtNanos = System.nanoTime()
+            val cycleStartedAtMs = System.currentTimeMillis()
             try {
                 if (isTradingDayProvider()) {
-                    runWorkerPool(watchlistProvider(), engineName, processItem)
+                    val items = watchlistProvider()
+                    DiagnosticLog.i("OH-ShortEngines", "ENGINE_CYCLE_START engine=$engineName at=$cycleStartedAtMs symbols=${items.size}")
+                    runWorkerPool(items, engineName, processItem)
+                    DiagnosticLog.i("OH-ShortEngines", "ENGINE_CYCLE_COMPLETE engine=$engineName durationMs=${(System.nanoTime() - cycleStartedAtNanos) / NANOS_PER_MILLI}")
+                } else {
+                    DiagnosticLog.i("OH-ShortEngines", "ENGINE_CYCLE_SKIPPED engine=$engineName reason=non_trading_day")
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -152,7 +160,10 @@ class ShortEngineScheduler(
         engineName: String,
         processItem: suspend (WatchlistItem) -> Unit
     ) = coroutineScope {
-        if (items.isEmpty()) return@coroutineScope
+        if (items.isEmpty()) {
+            DiagnosticLog.w("OH-ShortEngines", "ENGINE_WORKER_POOL_EMPTY engine=$engineName")
+            return@coroutineScope
+        }
         val queue = Channel<WatchlistItem>(workerCount)
         try {
             repeat(workerCount) {
@@ -177,14 +188,75 @@ class ShortEngineScheduler(
         }
     }
 
+
+    /**
+     * Records successful per-symbol engine output coverage. A gap between two
+     * observed trading-session minutes means no output was produced for the
+     * intervening minute; API/engine/worker logs provide the surrounding cause.
+     */
+    private fun recordArchiveMinuteCoverage(engineFamily: String, item: WatchlistItem, timestampMs: Long) {
+        val position = ArchiveTimePolicy.positionAt(timestampMs) ?: return
+        val key = "$engineFamily:${item.insCode}"
+        val current = position.day.dayKey to position.minuteIndex
+        val previous = synchronized(lastObservedArchiveMinute) {
+            lastObservedArchiveMinute.put(key, current)
+        } ?: return
+
+        if (previous.first != current.first || current.second <= previous.second + 1) return
+
+        val affectedEngines = when (engineFamily) {
+            "FLOW" -> listOf(ArchiveEngineType.FLOW_SHORT, ArchiveEngineType.FLOW_MID)
+            "SMART_MONEY" -> listOf(ArchiveEngineType.SMART_MONEY_SHORT, ArchiveEngineType.SMART_MONEY_MID)
+            else -> return
+        }
+        for (missingMinute in (previous.second + 1) until current.second) {
+            for (engineType in affectedEngines) {
+                DiagnosticLog.e(
+                    "OH-ArchiveCompleteness",
+                    "MINUTE_BLOCK_MISSING day=${current.first} minuteIndex=$missingMinute engine=$engineType " +
+                        "engineFamily=$engineFamily symbol=${item.symbol} insCode=${item.insCode} " +
+                        "reason=no_successful_engine_output previousObservedMinuteIndex=${previous.second} " +
+                        "nextObservedMinuteIndex=${current.second} nextTimestampMs=$timestampMs"
+                )
+            }
+        }
+    }
+
+    private fun logMinuteBlockEnqueueFailure(
+        engineName: String,
+        snapshot: ArchiveSymbolSnapshot,
+        minuteIndex: Int,
+        results: List<ir.miaad.optionheatmap.core.archive.ArchiveEnqueueResult>,
+        reason: String
+    ) {
+        val engineTypes = when (engineName) {
+            "FLOW" -> "FLOW_SHORT,FLOW_MID"
+            "SMART_MONEY" -> "SMART_MONEY_SHORT,SMART_MONEY_MID"
+            else -> engineName
+        }
+        DiagnosticLog.e(
+            "OH-ArchiveCompleteness",
+            "MINUTE_BLOCK_ENQUEUE_FAILED day=${snapshot.day.dayKey} minuteIndex=$minuteIndex " +
+                "engineTypes=$engineTypes engineFamily=$engineName symbol=${snapshot.symbol} " +
+                "insCode=${snapshot.insCode} reason=$reason results=$results"
+        )
+    }
+
     private suspend fun processFlow(item: WatchlistItem) {
         // Check before waiting for connection and again immediately before issuing API requests.
         val initialDate = WorkCalendarRepository.currentJalaliDate()
-        if (!WorkCalendarRepository.isTradingDay(initialDate)) return
+        if (!WorkCalendarRepository.isTradingDay(initialDate)) {
+            DiagnosticLog.i("OH-ShortEngines", "ENGINE_SYMBOL_SKIPPED engine=FLOW symbol=${item.symbol} reason=non_trading_day date=$initialDate")
+            return
+        }
+        DiagnosticLog.i("OH-ShortEngines", "ENGINE_SYMBOL_START engine=FLOW symbol=${item.symbol} insCode=${item.insCode}")
         ConnectionRecoveryController.awaitRequestPermission()
 
         val requestDate = WorkCalendarRepository.currentJalaliDate()
-        if (requestDate != initialDate || !WorkCalendarRepository.isTradingDay(requestDate)) return
+        if (requestDate != initialDate || !WorkCalendarRepository.isTradingDay(requestDate)) {
+            DiagnosticLog.w("OH-ShortEngines", "ENGINE_SYMBOL_SKIPPED engine=FLOW symbol=${item.symbol} reason=trading_date_changed initial=$initialDate request=$requestDate")
+            return
+        }
         val (best, price) = supervisorScope {
             val bestRequest = async { repository.fetchBestLimits(item.insCode) }
             val priceRequest = async { repository.fetchPriceInfo(item.insCode) }
@@ -199,17 +271,28 @@ class ShortEngineScheduler(
             shortResult to midResult
         }
         if (results != null) {
+            DiagnosticLog.i("OH-ShortEngines", "ENGINE_RESULT engine=FLOW symbol=${item.symbol} shortScore=${results.first.metrics.score} shortBias=${results.first.metrics.bias} midScore=${results.second.metrics.score} midBias=${results.second.metrics.bias} price=${results.first.price}")
+            recordArchiveMinuteCoverage("FLOW", item, results.first.timestampMs)
             enqueueFlowObservations(item, results.first, results.second)
+        } else {
+            DiagnosticLog.w("OH-ShortEngines", "ENGINE_RESULT_REJECTED engine=FLOW symbol=${item.symbol} reason=stale_or_reset_boundary")
         }
     }
 
     private suspend fun processSmart(item: WatchlistItem) {
         val initialDate = WorkCalendarRepository.currentJalaliDate()
-        if (!WorkCalendarRepository.isTradingDay(initialDate)) return
+        if (!WorkCalendarRepository.isTradingDay(initialDate)) {
+            DiagnosticLog.i("OH-ShortEngines", "ENGINE_SYMBOL_SKIPPED engine=SMART_MONEY symbol=${item.symbol} reason=non_trading_day date=$initialDate")
+            return
+        }
+        DiagnosticLog.i("OH-ShortEngines", "ENGINE_SYMBOL_START engine=SMART_MONEY symbol=${item.symbol} insCode=${item.insCode}")
         ConnectionRecoveryController.awaitRequestPermission()
 
         val requestDate = WorkCalendarRepository.currentJalaliDate()
-        if (requestDate != initialDate || !WorkCalendarRepository.isTradingDay(requestDate)) return
+        if (requestDate != initialDate || !WorkCalendarRepository.isTradingDay(requestDate)) {
+            DiagnosticLog.w("OH-ShortEngines", "ENGINE_SYMBOL_SKIPPED engine=SMART_MONEY symbol=${item.symbol} reason=trading_date_changed initial=$initialDate request=$requestDate")
+            return
+        }
         val (best, price, client) = supervisorScope {
             val bestRequest = async { repository.fetchBestLimits(item.insCode) }
             val priceRequest = async { repository.fetchPriceInfo(item.insCode) }
@@ -229,7 +312,11 @@ class ShortEngineScheduler(
             shortResult to midResult
         }
         if (results != null) {
+            DiagnosticLog.i("OH-ShortEngines", "ENGINE_RESULT engine=SMART_MONEY symbol=${item.symbol} shortScore=${results.first.metrics.score} shortBias=${results.first.metrics.bias} midScore=${results.second.metrics.score} midBias=${results.second.metrics.bias} price=${results.first.price}")
+            recordArchiveMinuteCoverage("SMART_MONEY", item, results.first.timestampMs)
             enqueueSmartMoneyObservations(item, results.first, results.second)
+        } else {
+            DiagnosticLog.w("OH-ShortEngines", "ENGINE_RESULT_REJECTED engine=SMART_MONEY symbol=${item.symbol} reason=stale_or_reset_boundary")
         }
     }
 
@@ -238,8 +325,20 @@ class ShortEngineScheduler(
         shortResult: ir.miaad.optionheatmap.core.monitor.FlowEngineResult,
         midResult: ir.miaad.optionheatmap.core.monitor.FlowMidResult
     ) {
-        val queues = archiveOutboxQueues ?: return
-        val position = ArchiveTimePolicy.positionAt(shortResult.timestampMs) ?: return
+        val position = ArchiveTimePolicy.positionAt(shortResult.timestampMs) ?: run {
+            DiagnosticLog.w("OH-ShortEngines", "ARCHIVE_ENQUEUE_SKIPPED engine=FLOW symbol=${item.symbol} reason=timestamp_outside_archive_window timestamp=${shortResult.timestampMs}")
+            return
+        }
+        val queues = archiveOutboxQueues ?: run {
+            DiagnosticLog.e(
+                "OH-ArchiveCompleteness",
+                "MINUTE_BLOCK_ENQUEUE_FAILED day=${position.day.dayKey} minuteIndex=${position.minuteIndex} " +
+                    "engineTypes=FLOW_SHORT,FLOW_MID symbol=${item.symbol} insCode=${item.insCode} " +
+                    "reason=archive_outbox_unavailable timestampMs=${shortResult.timestampMs}"
+            )
+            DiagnosticLog.w("OH-ShortEngines", "ARCHIVE_ENQUEUE_SKIPPED engine=FLOW reason=archive_outbox_unavailable")
+            return
+        }
         val snapshot = ArchiveSymbolSnapshot(
             day = position.day,
             insCode = shortResult.insCode,
@@ -265,7 +364,7 @@ class ShortEngineScheduler(
             symbol = midResult.symbol,
             insCode = midResult.insCode
         )
-        enqueueObservationPair("FLOW", snapshot) {
+        enqueueObservationPair(engineName = "FLOW", snapshot = snapshot, minuteIndex = position.minuteIndex) {
             queues.enqueueFlowPair(shortObservation, midObservation, snapshot)
         }
     }
@@ -275,8 +374,20 @@ class ShortEngineScheduler(
         shortResult: ir.miaad.optionheatmap.core.monitor.SmartMoneyEngineResult,
         midResult: ir.miaad.optionheatmap.core.monitor.SmartMoneyMidResult
     ) {
-        val queues = archiveOutboxQueues ?: return
-        val position = ArchiveTimePolicy.positionAt(shortResult.timestampMs) ?: return
+        val position = ArchiveTimePolicy.positionAt(shortResult.timestampMs) ?: run {
+            DiagnosticLog.w("OH-ShortEngines", "ARCHIVE_ENQUEUE_SKIPPED engine=SMART_MONEY symbol=${item.symbol} reason=timestamp_outside_archive_window timestamp=${shortResult.timestampMs}")
+            return
+        }
+        val queues = archiveOutboxQueues ?: run {
+            DiagnosticLog.e(
+                "OH-ArchiveCompleteness",
+                "MINUTE_BLOCK_ENQUEUE_FAILED day=${position.day.dayKey} minuteIndex=${position.minuteIndex} " +
+                    "engineTypes=SMART_MONEY_SHORT,SMART_MONEY_MID symbol=${item.symbol} insCode=${item.insCode} " +
+                    "reason=archive_outbox_unavailable timestampMs=${shortResult.timestampMs}"
+            )
+            DiagnosticLog.w("OH-ShortEngines", "ARCHIVE_ENQUEUE_SKIPPED engine=SMART_MONEY reason=archive_outbox_unavailable")
+            return
+        }
         val snapshot = ArchiveSymbolSnapshot(
             day = position.day,
             insCode = shortResult.insCode,
@@ -302,7 +413,7 @@ class ShortEngineScheduler(
             symbol = midResult.symbol,
             insCode = midResult.insCode
         )
-        enqueueObservationPair("SMART_MONEY", snapshot) {
+        enqueueObservationPair(engineName = "SMART_MONEY", snapshot = snapshot, minuteIndex = position.minuteIndex) {
             queues.enqueueSmartMoneyPair(shortObservation, midObservation, snapshot)
         }
     }
@@ -314,6 +425,7 @@ class ShortEngineScheduler(
     private suspend fun enqueueObservationPair(
         engineName: String,
         snapshot: ArchiveSymbolSnapshot,
+        minuteIndex: Int,
         enqueue: suspend () -> List<ir.miaad.optionheatmap.core.archive.ArchiveEnqueueResult>
     ) {
         var retryDelayMs = INITIAL_ENQUEUE_RETRY_DELAY_MS
@@ -326,12 +438,16 @@ class ShortEngineScheduler(
                         it == ir.miaad.optionheatmap.core.archive.ArchiveEnqueueResult.ALREADY_QUEUED ||
                         it == ir.miaad.optionheatmap.core.archive.ArchiveEnqueueResult.ALREADY_COMMITTED
                 }
-                if (accepted) return
+                if (accepted) {
+                    DiagnosticLog.i("OH-ArchiveOutbox", "OBSERVATION_PAIR_ENQUEUED engine=$engineName symbol=${snapshot.symbol} results=$results day=${snapshot.day.dayKey}")
+                    return
+                }
 
                 val retryable = results.any {
                     it == ir.miaad.optionheatmap.core.archive.ArchiveEnqueueResult.CAPACITY_UNAVAILABLE
                 }
                 if (!retryable) {
+                    logMinuteBlockEnqueueFailure(engineName, snapshot, minuteIndex, results, "non_retryable_enqueue_rejection")
                     DiagnosticLog.e(
                         "OH-ArchiveOutbox",
                         "Observation pair rejected engine=$engineName results=$results day=${snapshot.day.dayKey}"
@@ -339,6 +455,7 @@ class ShortEngineScheduler(
                     return
                 }
                 if (attempt == MAX_ENQUEUE_ATTEMPTS) {
+                    logMinuteBlockEnqueueFailure(engineName, snapshot, minuteIndex, results, "outbox_capacity_after_retries")
                     DiagnosticLog.e(
                         "OH-ArchiveOutbox",
                         "Observation pair skipped after $attempt attempts due to outbox capacity engine=$engineName results=$results day=${snapshot.day.dayKey}"
@@ -352,6 +469,10 @@ class ShortEngineScheduler(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (invalid: IllegalArgumentException) {
+                logMinuteBlockEnqueueFailure(
+                    engineName, snapshot, minuteIndex, emptyList(),
+                    "invalid_payload:${invalid.message}"
+                )
                 DiagnosticLog.e(
                     "OH-ArchiveOutbox",
                     "Observation pair rejected due to invalid payload engine=$engineName day=${snapshot.day.dayKey}",
@@ -360,6 +481,10 @@ class ShortEngineScheduler(
                 return
             } catch (error: Exception) {
                 if (attempt == MAX_ENQUEUE_ATTEMPTS) {
+                    logMinuteBlockEnqueueFailure(
+                        engineName, snapshot, minuteIndex, emptyList(),
+                        "enqueue_exception:${error.javaClass.name}:${error.message}"
+                    )
                     DiagnosticLog.e(
                         "OH-ArchiveOutbox",
                         "Observation pair skipped after $attempt attempts; monitoring continues engine=$engineName",

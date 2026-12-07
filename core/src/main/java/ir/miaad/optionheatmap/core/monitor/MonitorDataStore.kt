@@ -96,7 +96,7 @@ object MonitorDataStore {
     private val refreshMutex = Mutex()
     private val symbolSemaphore = Semaphore(15)
     private val restoreScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val restoreReady = CompletableDeferred<Unit>()
+    @Volatile private var restoreReady: CompletableDeferred<Unit>? = null
     private val restoredData = HashMap<String, RestoredMonitorData>()
     @Volatile private var archiveDatabase: ArchiveDatabase? = null
     @Volatile private var restoreScheduled = false
@@ -107,28 +107,34 @@ object MonitorDataStore {
             ArchiveDatabase.getInstance(context)
         } catch (error: Exception) {
             DiagnosticLog.e(TAG, "SNAPSHOT_DATABASE_OPEN_FAILED", error)
-            restoreReady.complete(Unit)
+            synchronized(this) {
+                restoreReady = CompletableDeferred<Unit>().also { it.complete(Unit) }
+            }
             return
         }
         archiveDatabase = database
-        synchronized(this) {
+        val ready = synchronized(this) {
             if (restoreScheduled) return
             restoreScheduled = true
+            CompletableDeferred<Unit>().also { restoreReady = it }
         }
         restoreScope.launch {
             try {
-                restorePersistedSnapshots(database)
+                restorePersistedSnapshots(database, ready)
             } catch (cancelled: CancellationException) {
-                restoreReady.complete(Unit)
+                ready.complete(Unit)
                 throw cancelled
             } catch (error: Exception) {
                 DiagnosticLog.e(TAG, "SNAPSHOT_RESTORE_FAILED", error)
-                restoreReady.complete(Unit)
+                ready.complete(Unit)
             }
         }
     }
 
-    private suspend fun restorePersistedSnapshots(database: ArchiveDatabase) {
+    private suspend fun restorePersistedSnapshots(
+        database: ArchiveDatabase,
+        ready: CompletableDeferred<Unit>
+    ) {
         try {
             refreshMutex.withLock {
                 val dao = database.archiveDao()
@@ -144,7 +150,7 @@ object MonitorDataStore {
                 DiagnosticLog.i(TAG, "SNAPSHOT_RESTORED active=${mutableSnapshots.value.size}")
             }
         } finally {
-            restoreReady.complete(Unit)
+            ready.complete(Unit)
         }
     }
     private val mutableSnapshots = MutableStateFlow<List<MonitorSymbolSnapshot>>(emptyList())
@@ -175,12 +181,12 @@ object MonitorDataStore {
     }
 
     suspend fun updateAlertConfig(config: AlertConfig) {
-        restoreReady.await()
+        restoreReady?.await()
         refreshMutex.withLock { monitors.values.forEach { it.updateConfig(config) } }
     }
 
     suspend fun syncWatchlist() {
-        restoreReady.await()
+        restoreReady?.await()
         refreshMutex.withLock {
             synchronizeWatchlistLocked()
             publishActiveSnapshots()
@@ -188,7 +194,7 @@ object MonitorDataStore {
     }
 
     suspend fun refreshAll(forceInitial: Boolean = false) {
-        restoreReady.await()
+        restoreReady?.await()
         refreshMutex.withLock {
             synchronizeWatchlistLocked()
             val settings = SettingsRepository.settings.first()

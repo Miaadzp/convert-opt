@@ -119,7 +119,6 @@ object DiagnosticLog {
         val alertRows = alerts.asReversed().joinToString("") { entry ->
             """<article class="entry alert"><div class="entry-head"><span class="pill alert-pill">${escapeHtml(entry.alert.kind.name)}</span><time>${formatTime(entry.alert.timeMs)}</time><b>${escapeHtml(entry.alert.symbol)}</b></div><p>${escapeHtml(entry.alert.text)}</p></article>"""
         }
-        val formatter = dateTimeFormat
         return """<!doctype html>
 <html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>گزارش جامع وضعیت برنامه</title><style>

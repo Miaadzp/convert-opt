@@ -74,7 +74,7 @@ private const val DIAG_TAG = "OH-DIAG-UI"
 private val TAB_TITLES = listOf("رصد صف", "آپشن", "جریان سفارش", "پول هوشمند")
 
 @Composable
-fun AppShell(onExportDiagnostic: () -> Unit) {
+fun AppShell(onExportDiagnostic: () -> Unit, onExportRecentReport: (List<ir.miaad.optionheatmap.core.alerts.AlertEntry>) -> Unit = {}) {
     var tab by remember { mutableIntStateOf(0) }
     var orderFlowViewMode by remember { mutableStateOf(OrderFlowViewMode.SHORT) }
     var smartMoneyViewMode by remember { mutableStateOf(SmartMoneyViewMode.SHORT) }
@@ -168,7 +168,8 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
                                 onSymbolLongPress = { row -> if (row.insCode.isNotBlank()) selectedSymbol = row },
                                 feedbackMasterEnabled = settings.feedbackMasterEnabled,
                                 onFeedbackMasterChange = { enabled -> scope.launch { SettingsRepository.save(settings.copy(feedbackMasterEnabled = enabled)) } },
-                                onWatchlistClick = { watchlistOpen = true }
+                                onWatchlistClick = { watchlistOpen = true },
+                                onExportReports = { onExportRecentReport(history) }
                             )
                             tab == 2 -> FlowOrderScreen(
                                 watchlist = watchlist,

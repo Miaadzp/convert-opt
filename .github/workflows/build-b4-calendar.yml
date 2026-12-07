@@ -13,8 +13,13 @@ permissions:
   contents: read
 
 jobs:
-  build-debug:
+  build:
     runs-on: ubuntu-latest
+    env:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
 
@@ -38,4 +43,28 @@ jobs:
         with:
           name: app-debug-b4-calendar
           path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - name: Verify release signing secrets
+        if: ${{ env.ANDROID_KEYSTORE_BASE64 == '' || env.ANDROID_KEYSTORE_PASSWORD == '' || env.ANDROID_KEY_ALIAS == '' || env.ANDROID_KEY_PASSWORD == '' }}
+        run: |
+          echo "Release signing secrets are missing. Cannot build an APK that can update the existing installation."
+          exit 1
+
+      - name: Prepare persistent release signing key
+        run: |
+          set -euo pipefail
+          KEYSTORE_PATH="$RUNNER_TEMP/convertopt-release.p12"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+          keytool -list -keystore "$KEYSTORE_PATH" -storetype PKCS12 -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
+
+      - name: Build Signed Release APK
+        run: ./gradlew assembleRelease --stacktrace
+
+      - name: Upload Signed Release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-release-b4-calendar-signed
+          path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error

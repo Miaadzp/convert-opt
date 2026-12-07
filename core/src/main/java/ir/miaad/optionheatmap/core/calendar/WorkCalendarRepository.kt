@@ -41,7 +41,7 @@ object WorkCalendarRepository {
     private const val VERSION_KEY = "version"
     private const val UPDATED_KEY = "updated_at"
     private const val MANIFEST_URL =
-        "https://raw.githubusercontent.com/Miaadzp/convert-opt/lewis/calendar/manifest.json"
+        "https://raw.githubusercontent.com/Miaadzp/convert-opt-calendar/main/calendar/manifest.json"
     private const val TAG = "OH-CALENDAR"
     private val lock = Any()
     private val updateMutex = Mutex()
@@ -163,7 +163,7 @@ object WorkCalendarRepository {
                     val file = item.getString("file")
                     require(file.matches(Regex("^$year\\.json$"))) { "نام فایل سال نامعتبر است" }
                     val expectedHash = item.getString("sha256").lowercase()
-                    val bytes = downloadBytes("https://raw.githubusercontent.com/Miaadzp/convert-opt/lewis/calendar/$file")
+                    val bytes = downloadBytes("https://raw.githubusercontent.com/Miaadzp/convert-opt-calendar/main/calendar/$file")
                     val actualHash = sha256(bytes)
                     require(actualHash == expectedHash) { "اعتبارسنجی SHA-256 فایل $file ناموفق بود" }
                     val yearJson = JSONObject(String(bytes, Charsets.UTF_8))

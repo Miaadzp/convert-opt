@@ -24,6 +24,7 @@ object DiagnosticLog {
     private val recordPattern = Regex("^(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}[+-]\\d{2}:\\d{2}) (INFO|WARN|ERROR)/([^:]+): ?(.*)$")
     private val tehranZone = ZoneId.of("Asia/Tehran")
     private val dateTimeFormat = DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm:ss", Locale.US).withZone(tehranZone)
+    private fun formatTime(timestampMs: Long): String = dateTimeFormat.format(java.time.Instant.ofEpochMilli(timestampMs))
 
     private data class LogRecord(val timestampMs: Long, val level: String, val tag: String, val message: String)
 
@@ -113,10 +114,10 @@ object DiagnosticLog {
         val info = records.count { it.level == "INFO" }
         val logRows = records.asReversed().joinToString("") { record ->
             val tone = when (record.level) { "ERROR" -> "error"; "WARN" -> "warning"; else -> "info" }
-            """<article class="entry"><div class="entry-head"><span class="pill $tone">${escapeHtml(record.level)}</span><time>${dateTimeFormat.format(Date(record.timestampMs))}</time><b>${escapeHtml(record.tag)}</b></div><pre>${escapeHtml(record.message)}</pre></article>"""
+            """<article class="entry"><div class="entry-head"><span class="pill $tone">${escapeHtml(record.level)}</span><time>${formatTime(record.timestampMs)}</time><b>${escapeHtml(record.tag)}</b></div><pre>${escapeHtml(record.message)}</pre></article>"""
         }
         val alertRows = alerts.asReversed().joinToString("") { entry ->
-            """<article class="entry alert"><div class="entry-head"><span class="pill alert-pill">${escapeHtml(entry.alert.kind.name)}</span><time>${dateTimeFormat.format(Date(entry.alert.timeMs))}</time><b>${escapeHtml(entry.alert.symbol)}</b></div><p>${escapeHtml(entry.alert.text)}</p></article>"""
+            """<article class="entry alert"><div class="entry-head"><span class="pill alert-pill">${escapeHtml(entry.alert.kind.name)}</span><time>${formatTime(entry.alert.timeMs)}</time><b>${escapeHtml(entry.alert.symbol)}</b></div><p>${escapeHtml(entry.alert.text)}</p></article>"""
         }
         val formatter = dateTimeFormat
         return """<!doctype html>
@@ -139,7 +140,7 @@ footer{text-align:center;color:var(--muted);font-size:11px;padding:24px}
 @media print{body{background:#fff;color:#111}.hero,.stat,.entry,.empty{background:#fff;color:#111;box-shadow:none;border-color:#ccc}.sub,.stat span,.count,.entry-head{color:#555}pre{color:#222}.note{background:#fff8e8;color:#333}}
 </style></head><body><main>
 <header class="hero"><h1>گزارش جامع وضعیت برنامه</h1><div class="sub">خلاصه گزارش‌های تشخیصی و هشدارهای ذخیره‌شده در ۲۴ ساعت اخیر</div>
-<div class="sub">از ${formatter.format(Date(from))} تا ${formatter.format(Date(to))} · منطقه زمانی تهران</div></header>
+<div class="sub">از ${formatTime(from)} تا ${formatTime(to)} · منطقه زمانی تهران</div></header>
 <div class="stats">
 <div class="stat"><strong>${records.length}</strong><span>رویداد تشخیصی</span></div>
 <div class="stat"><strong style="color:var(--red)">${errors}</strong><span>خطا</span></div>
@@ -147,9 +148,9 @@ footer{text-align:center;color:var(--muted);font-size:11px;padding:24px}
 <div class="stat"><strong style="color:var(--green)">${alerts.length}</strong><span>هشدار ثبت‌شده بازار</span></div>
 </div>
 <section><div class="section-title"><h2>گزارش‌های تشخیصی برنامه</h2><span class="count">${info} اطلاع‌رسانی · ${warnings} هشدار · ${errors} خطا</span></div>
-${if (logRows.isBlank()) """<div class="empty">در این بازه گزارش تشخیصی ذخیره‌شده‌ای پیدا نشد.</div>""" else logRows}</section>
+${if (logRows.isBlank()) "<div class=\"empty\">در این بازه گزارش تشخیصی ذخیره‌شده‌ای پیدا نشد.</div>" else logRows}</section>
 <section><div class="section-title"><h2>هشدارهای ثبت‌شده</h2><span class="count">${alerts.size} مورد</span></div>
-${if (alertRows.isBlank()) """<div class="empty">در این بازه هشداری ثبت نشده است.</div>""" else alertRows}</section>
+${if (alertRows.isBlank()) "<div class=\"empty\">در این بازه هشداری ثبت نشده است.</div>" else alertRows}</section>
 <div class="note">محدوده خروجی: فایل گزارش جاری و فایل چرخشی قبلی، به‌علاوه تاریخچه هشدارهای ذخیره‌شده. فایل تشخیصی برنامه سقف حجمی و چرخش محدود دارد؛ بنابراین اگر داده‌ای پیش‌تر بر اثر این محدودیت‌ها حذف شده باشد، امکان بازیابی آن در این گزارش وجود ندارد. تاریخچه هشدار نیز مطابق ظرفیت ذخیره‌سازی داخلی برنامه محدود است.</div>
 <footer>Option Heatmap · گزارش فقط‌خواندنی · تولیدشده در ${formatter.format(Date(to))}</footer>
 </main></body></html>"""

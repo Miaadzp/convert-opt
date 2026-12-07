@@ -107,11 +107,17 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
     val notificationStatus = remember(context, appResumed) { AlertNotificationManager.status(context) }
     val rows = remember(snapshots) { snapshots.map { it.toMonitorRow() } }
 
+    LaunchedEffect(appResumed) {
+        DiagnosticLog.i(DIAG_TAG, "APP_LIFECYCLE resumed=$appResumed")
+    }
+
     LaunchedEffect(settings.visibleAlertCount) {
+        DiagnosticLog.i(DIAG_TAG, "SETTINGS_VISIBLE_ALERT_LIMIT value=${settings.visibleAlertCount}")
         AlertCenter.setVisibleLimit(settings.visibleAlertCount)
     }
 
     LaunchedEffect(watchlist) {
+        DiagnosticLog.i(DIAG_TAG, "WATCHLIST_STATE total=${watchlist.size} enabled=${watchlist.count { it.enabled }}")
         MonitorDataStore.syncWatchlist()
     }
 
@@ -132,8 +138,14 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
                             settingsOpen -> SettingsScreen(
                                 settings = settings,
                                 notificationStatus = notificationStatus,
-                                onOpenCalendar = { calendarOpen = true },
-                                onExportDiagnostic = onExportDiagnostic,
+                                onOpenCalendar = {
+                                    DiagnosticLog.i(DIAG_TAG, "UI_OPEN section=work_calendar")
+                                    calendarOpen = true
+                                },
+                                onExportDiagnostic = {
+                                    DiagnosticLog.i(DIAG_TAG, "DIAGNOSTIC_EXPORT_REQUESTED source=settings_button")
+                                    onExportDiagnostic()
+                                },
                                 onOpenNotificationSettings = {
                                     val intent = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
                                         putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
@@ -143,13 +155,18 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
                                 },
                                 onSave = { updated ->
                                     scope.launch {
-                                        val monitoringChanged = settings.monitoringRequested != updated.monitoringRequested
-                                        SettingsRepository.save(updated)
-                                        if (monitoringChanged) {
-                                            if (updated.monitoringRequested) DataSyncService.requestStart(context)
-                                            else DataSyncService.requestStop(context)
+                                        try {
+                                            val monitoringChanged = settings.monitoringRequested != updated.monitoringRequested
+                                            SettingsRepository.save(updated)
+                                            DiagnosticLog.i(DIAG_TAG, "SETTINGS_SAVE_OK monitoringRequested=${updated.monitoringRequested} monitoringChanged=$monitoringChanged")
+                                            if (monitoringChanged) {
+                                                if (updated.monitoringRequested) DataSyncService.requestStart(context)
+                                                else DataSyncService.requestStop(context)
+                                            }
+                                            settingsOpen = false
+                                        } catch (error: Exception) {
+                                            DiagnosticLog.e(DIAG_TAG, "SETTINGS_SAVE_FAILED", error)
                                         }
-                                        settingsOpen = false
                                     }
                                 },
                                 onClose = { settingsOpen = false }
@@ -163,12 +180,21 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
                                 animationDurationMs = settings.alertAnimationDurationMs,
                                 timerActive = appResumed && !settingsOpen && !historyOpen,
                                 onClearAllAlerts = { AlertCenter.clearAll() },
-                                onSettingsClick = { settingsOpen = true },
-                                onHistoryClick = { historyOpen = true },
+                                onSettingsClick = {
+                                    DiagnosticLog.i(DIAG_TAG, "UI_OPEN section=settings")
+                                    settingsOpen = true
+                                },
+                                onHistoryClick = {
+                                    DiagnosticLog.i(DIAG_TAG, "UI_OPEN section=alert_history")
+                                    historyOpen = true
+                                },
                                 onSymbolLongPress = { row -> if (row.insCode.isNotBlank()) selectedSymbol = row },
                                 feedbackMasterEnabled = settings.feedbackMasterEnabled,
                                 onFeedbackMasterChange = { enabled -> scope.launch { SettingsRepository.save(settings.copy(feedbackMasterEnabled = enabled)) } },
-                                onWatchlistClick = { watchlistOpen = true }
+                                onWatchlistClick = {
+                                    DiagnosticLog.i(DIAG_TAG, "UI_OPEN section=watchlist")
+                                    watchlistOpen = true
+                                }
                             )
                             tab == 2 -> FlowOrderScreen(
                                 watchlist = watchlist,
@@ -180,8 +206,11 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
                                 viewMode = smartMoneyViewMode,
                                 onViewModeChange = { smartMoneyViewMode = it }
                             )
-                            else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text("این تب هنوز ساخته نشده", color = MonitorColors.TextDim)
+                            else -> {
+                                DiagnosticLog.w(DIAG_TAG, "UI_SECTION_UNAVAILABLE tabIndex=$tab title=${TAB_TITLES.getOrNull(tab) ?: "unknown"}")
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Text("این تب هنوز ساخته نشده", color = MonitorColors.TextDim)
+                                }
                             }
                         }
                     }
@@ -209,7 +238,10 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
                             confirmButton = { TextButton(onClick = { selectedSymbol = null }) { Text("بستن") } }
                         )
                     }
-                    if (!calendarOpen) TabBar(selected = tab, onSelect = { tab = it })
+                    if (!calendarOpen) TabBar(selected = tab, onSelect = {
+                        DiagnosticLog.i(DIAG_TAG, "UI_TAB_SELECTED index=$it title=${TAB_TITLES.getOrNull(it) ?: "unknown"}")
+                        tab = it
+                    })
                 }
             }
         }

@@ -10,52 +10,210 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
-/** Writes app diagnostics to private storage; export uses Android document picker. */
+/** Writes timestamped diagnostics in hourly files and retains an exact rolling 36-hour window. */
 object DiagnosticLog {
     private const val TAG = "OH-DIAG-File"
-    private const val MAX_BYTES = 2L * 1024L * 1024L
     private const val FILE_NAME = "optionheatmap-diagnostic.log"
+    private const val HOURLY_PREFIX = "optionheatmap-diagnostic-"
+    private const val RETENTION_MS = 36L * 60L * 60L * 1_000L
+    private const val HOUR_MS = 60L * 60L * 1_000L
     private val lock = Any()
-    @Volatile private var logFile: File? = null
+    @Volatile private var directory: File? = null
+    @Volatile private var crashHandlerInstalled = false
 
     fun initialize(context: Context) {
         synchronized(lock) {
-            val directory = File(context.applicationContext.filesDir, "diagnostics")
-            if (!directory.exists() && !directory.mkdirs()) { Log.e(TAG, "Could not create diagnostics directory"); return }
-            logFile = File(directory, FILE_NAME)
-            appendLocked("INFO", TAG, "DIAGNOSTIC_SESSION_START appVersion=1.0")
+            val target = File(context.applicationContext.filesDir, "diagnostics")
+            if (!target.exists() && !target.mkdirs()) {
+                Log.e(TAG, "Could not create diagnostics directory")
+                return
+            }
+            val firstInitialization = directory?.absolutePath != target.absolutePath
+            directory = target
+            if (firstInitialization) {
+                migrateLegacyLogsLocked(target, System.currentTimeMillis())
+                pruneExpiredLocked(target, System.currentTimeMillis())
+                appendLocked("INFO", TAG, "DIAGNOSTIC_SESSION_START appVersion=1.0 retentionHours=36")
+            }
         }
+        installCrashHandler()
     }
 
-    fun i(tag: String, message: String) { Log.i(tag, message); append("INFO", tag, message) }
-    fun w(tag: String, message: String) { Log.w(tag, message); append("WARN", tag, message) }
+    fun i(tag: String, message: String) {
+        Log.i(tag, message)
+        append("INFO", tag, message)
+    }
+
+    fun w(tag: String, message: String) {
+        Log.w(tag, message)
+        append("WARN", tag, message)
+    }
+
     fun e(tag: String, message: String, error: Throwable? = null) {
         Log.e(tag, message, error)
         val detail = if (error == null) message else "$message\n${Log.getStackTraceString(error)}"
         append("ERROR", tag, detail)
     }
+
     fun stackTrace(error: Throwable): String = Log.getStackTraceString(error)
 
+    /** Exports every diagnostic record whose timestamp falls inside the last 36 hours. */
     fun export(context: Context, uri: Uri): Boolean {
-        val source = synchronized(lock) { logFile } ?: File(context.applicationContext.filesDir, "diagnostics/$FILE_NAME")
         return try {
-            if (!source.exists()) return false
-            context.contentResolver.openOutputStream(uri, "wt")?.bufferedWriter(Charsets.UTF_8)?.use { writer -> synchronized(lock) { writer.write(source.readText(Charsets.UTF_8)) } } ?: return false
+            val snapshot = synchronized(lock) {
+                val target = directory ?: File(context.applicationContext.filesDir, "diagnostics")
+                if (!target.exists()) return false
+                val now = System.currentTimeMillis()
+                val cutoff = now - RETENTION_MS
+                pruneExpiredLocked(target, now)
+                val retainedLines = ArrayList<String>()
+                val files = target.listFiles()
+                    ?.filter { it.isFile && parseHourStart(it.name) != null }
+                    ?.sortedBy { it.name }
+                    .orEmpty()
+                files.forEach { file ->
+                    var includeCurrentRecord = false
+                    file.forEachLine(Charsets.UTF_8) { line ->
+                        val timestamp = parseLineTimestamp(line)
+                        if (timestamp != null) includeCurrentRecord = timestamp >= cutoff
+                        if (includeCurrentRecord) retainedLines.add(line)
+                    }
+                }
+                val eventPattern = Regex(" (INFO|WARN|ERROR)/([^:]+): ")
+                val counts = retainedLines.mapNotNull { line ->
+                    eventPattern.find(line)?.let { "${it.groupValues[1]}/${it.groupValues[2]}" }
+                }.groupingBy { it }.eachCount()
+                val output = StringBuilder()
+                output.append("OptionHeatmap diagnostic report\n")
+                output.append("retentionHours=36\n")
+                output.append("generatedAt=${formatTimestamp(now)}\n")
+                output.append("windowStart=${formatTimestamp(cutoff)}\n")
+                output.append("totalEvents=${counts.values.sum()}\n")
+                output.append("severitySummary:\n")
+                if (counts.isEmpty()) {
+                    output.append("  no diagnostic events in retention window\n")
+                } else {
+                    counts.toSortedMap().forEach { (component, count) ->
+                        output.append("  $component=$count\n")
+                    }
+                }
+                output.append("\n---- chronological events ----\n")
+                retainedLines.forEach { output.append(it).append('\n') }
+                output.toString()
+            }
+            context.contentResolver.openOutputStream(uri, "wt")?.bufferedWriter(Charsets.UTF_8)?.use {
+                it.write(snapshot)
+            } ?: return false
             true
-        } catch (error: Exception) { Log.e(TAG, "Diagnostic export failed", error); false }
+        } catch (error: Exception) {
+            Log.e(TAG, "Diagnostic export failed", error)
+            false
+        }
     }
 
-    private fun append(level: String, tag: String, message: String) { synchronized(lock) { appendLocked(level, tag, message) } }
+    private fun append(level: String, tag: String, message: String) {
+        synchronized(lock) { appendLocked(level, tag, message) }
+    }
+
     private fun appendLocked(level: String, tag: String, message: String) {
-        val file = logFile ?: return
+        val target = directory ?: return
         try {
-            if (file.exists() && file.length() >= MAX_BYTES) {
-                val previous = File(file.parentFile, "$FILE_NAME.1")
-                if (previous.exists()) previous.delete()
-                if (!file.renameTo(previous)) file.writeText("", Charsets.UTF_8)
+            val now = System.currentTimeMillis()
+            pruneExpiredLocked(target, now)
+            val file = File(target, "$HOURLY_PREFIX${hourKey(now)}.log")
+            file.appendText("${formatTimestamp(now)} $level/$tag: $message\n", Charsets.UTF_8)
+        } catch (error: IOException) {
+            Log.e(TAG, "Could not write diagnostic log", error)
+        } catch (error: SecurityException) {
+            Log.e(TAG, "No permission to write diagnostic log", error)
+        }
+    }
+
+    private fun pruneExpiredLocked(target: File, now: Long) {
+        val cutoff = now - RETENTION_MS
+        target.listFiles()?.forEach { file ->
+            val hourStart = parseHourStart(file.name)
+            if (hourStart != null && hourStart + HOUR_MS <= cutoff) {
+                if (!file.delete()) Log.w(TAG, "Could not delete expired diagnostic file: ${file.name}")
             }
-            val timestamp = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX", Locale.US).apply { timeZone = TimeZone.getTimeZone("Asia/Tehran") }.format(Date())
-            file.appendText("$timestamp $level/$tag: $message\n", Charsets.UTF_8)
-        } catch (error: IOException) { Log.e(TAG, "Could not write diagnostic log", error) }
+        }
+    }
+
+    /** Migrates the old single-file and one-backup format without dropping multiline stack traces. */
+    private fun migrateLegacyLogsLocked(target: File, now: Long) {
+        val cutoff = now - RETENTION_MS
+        listOf(File(target, "$FILE_NAME.1"), File(target, FILE_NAME)).forEach { source ->
+            if (!source.isFile) return@forEach
+            var recordTimestamp: Long? = null
+            var record = StringBuilder()
+            fun flushRecord() {
+                val timestamp = recordTimestamp
+                if (timestamp != null && timestamp >= cutoff && record.isNotEmpty()) {
+                    val destination = File(target, "$HOURLY_PREFIX${hourKey(timestamp)}.log")
+                    destination.appendText(record.toString().trimEnd() + "\n", Charsets.UTF_8)
+                }
+                recordTimestamp = null
+                record = StringBuilder()
+            }
+            try {
+                source.forEachLine(Charsets.UTF_8) { line ->
+                    val timestamp = parseLineTimestamp(line)
+                    if (timestamp != null) {
+                        flushRecord()
+                        recordTimestamp = timestamp
+                        record.append(line)
+                    } else if (record.isNotEmpty()) {
+                        record.append('\n').append(line)
+                    }
+                }
+                flushRecord()
+                if (!source.delete()) Log.w(TAG, "Could not remove migrated legacy log: ${source.name}")
+            } catch (error: Exception) {
+                Log.e(TAG, "Could not migrate legacy diagnostic log: ${source.name}", error)
+            }
+        }
+    }
+
+    private fun hourKey(timestamp: Long): String =
+        SimpleDateFormat("yyyyMMdd-HH", Locale.US)
+            .apply { timeZone = TimeZone.getTimeZone("Asia/Tehran") }
+            .format(Date(timestamp))
+
+    private fun parseHourStart(name: String): Long? {
+        if (!name.startsWith(HOURLY_PREFIX) || !name.endsWith(".log")) return null
+        val key = name.removePrefix(HOURLY_PREFIX).removeSuffix(".log")
+        return runCatching {
+            SimpleDateFormat("yyyyMMdd-HH", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("Asia/Tehran")
+                isLenient = false
+            }.parse(key)?.time
+        }.getOrNull()
+    }
+
+    private fun formatTimestamp(timestamp: Long): String =
+        SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX", Locale.US)
+            .apply { timeZone = TimeZone.getTimeZone("Asia/Tehran") }
+            .format(Date(timestamp))
+
+    private fun parseLineTimestamp(line: String): Long? {
+        val token = line.substringBefore(' ')
+        return runCatching {
+            SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSSXXX", Locale.US).apply {
+                isLenient = false
+            }.parse(token)?.time
+        }.getOrNull()
+    }
+
+    private fun installCrashHandler() {
+        if (crashHandlerInstalled) return
+        synchronized(lock) {
+            if (crashHandlerInstalled) return
+            val previous = Thread.getDefaultUncaughtExceptionHandler()
+            Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+                e("OH-CRASH", "UNCAUGHT_EXCEPTION thread=${thread.name}", error)
+                previous?.uncaughtException(thread, error)
+            }
+            crashHandlerInstalled = true
+        }
     }
 }

@@ -30,6 +30,7 @@ import ir.miaad.optionheatmap.core.archive.ArchiveDateOption
 import ir.miaad.optionheatmap.core.archive.ArchiveHistoryReader
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ir.miaad.optionheatmap.core.data.WatchlistItem
 import ir.miaad.optionheatmap.core.monitor.ShortEngineRegistry
+import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
 import ir.miaad.optionheatmap.flowsmart.SmartMoneyViewMode
 import ir.miaad.optionheatmap.flowsmart.SmartMoneyTableRow
 import ir.miaad.optionheatmap.flowsmart.projectSmartMoneyTableRows
@@ -78,6 +80,9 @@ fun FlowOrderScreen(
     val rows = remember(watchlist, viewMode, flowShort, flowMid, smartShort, smartMid) {
         projectFlowTableRows(watchlist, viewMode, flowShort, flowMid, smartShort, smartMid)
     }
+    LaunchedEffect(viewMode, rows.size, watchlist.size) {
+        DiagnosticLog.i("OH-FlowUI", "FLOW_TABLE_STATE mode=$viewMode activeWatchlist=${watchlist.count { it.enabled }} renderedRows=${rows.size}")
+    }
     var helpExpanded by remember { mutableStateOf(false) }
     var selectedArchiveDayKey by remember { mutableStateOf<String?>(null) }
     var archiveDialogOpen by remember { mutableStateOf(false) }
@@ -91,8 +96,14 @@ fun FlowOrderScreen(
 
     Column(Modifier.fillMaxSize().background(FlowColors.Dark).padding(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            ViewModeChip("کوتاه", viewMode == OrderFlowViewMode.SHORT) { onViewModeChange(OrderFlowViewMode.SHORT) }
-            ViewModeChip("کوتاه و میانی", viewMode == OrderFlowViewMode.SHORT_AND_MID) { onViewModeChange(OrderFlowViewMode.SHORT_AND_MID) }
+            ViewModeChip("کوتاه", viewMode == OrderFlowViewMode.SHORT) {
+                DiagnosticLog.i("OH-FlowUI", "FLOW_VIEW_MODE_SELECTED mode=SHORT")
+                onViewModeChange(OrderFlowViewMode.SHORT)
+            }
+            ViewModeChip("کوتاه و میانی", viewMode == OrderFlowViewMode.SHORT_AND_MID) {
+                DiagnosticLog.i("OH-FlowUI", "FLOW_VIEW_MODE_SELECTED mode=SHORT_AND_MID")
+                onViewModeChange(OrderFlowViewMode.SHORT_AND_MID)
+            }
             ViewModeChip(if (helpExpanded) "بستن راهنما" else "راهنما", helpExpanded) { helpExpanded = !helpExpanded }
             if (selectedArchiveDayKey == null) {
                 ViewModeChip("امروز", true) { selectedArchiveDayKey = null }
@@ -103,7 +114,9 @@ fun FlowOrderScreen(
                         archiveLoadError = null
                         try {
                             archiveDates = archiveReader.listArchiveDates()
+                            DiagnosticLog.i("OH-ArchiveUI", "ARCHIVE_DATE_LIST_LOADED count=${archiveDates.size}")
                         } catch (failure: Exception) {
+                            DiagnosticLog.e("OH-ArchiveUI", "ARCHIVE_DATE_LIST_FAILED", failure)
                             archiveLoadError = failure.message ?: "خواندن فهرست آرشیو ناموفق بود."
                             archiveDates = emptyList()
                         } finally {
@@ -155,6 +168,7 @@ fun FlowOrderScreen(
                         archiveDates.forEach { option ->
                             TextButton(
                                 onClick = {
+                                    DiagnosticLog.i("OH-ArchiveUI", "ARCHIVE_DAY_SELECTED dayKey=${option.dayKey}")
                                     selectedArchiveDayKey = option.dayKey
                                     archiveDialogOpen = false
                                 }
@@ -179,6 +193,9 @@ fun SmartMoneyTableScreen(
     val rows = remember(watchlist, viewMode, shortResults, midResults) {
         projectSmartMoneyTableRows(watchlist, viewMode, shortResults, midResults)
     }
+    LaunchedEffect(viewMode, rows.size, watchlist.size) {
+        DiagnosticLog.i("OH-SmartMoneyUI", "SMART_MONEY_TABLE_STATE mode=$viewMode activeWatchlist=${watchlist.count { it.enabled }} renderedRows=${rows.size}")
+    }
     var helpExpanded by remember { mutableStateOf(false) }
     val tableWidth = if (viewMode == SmartMoneyViewMode.SHORT) 1_030 else 810
 
@@ -188,8 +205,14 @@ fun SmartMoneyTableScreen(
     ) {
         Text("ردپای پول هوشمند", color = FlowColors.TextMain, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            ViewModeChip("کوتاه", viewMode == SmartMoneyViewMode.SHORT) { onViewModeChange(SmartMoneyViewMode.SHORT) }
-            ViewModeChip("میانی", viewMode == SmartMoneyViewMode.MID) { onViewModeChange(SmartMoneyViewMode.MID) }
+            ViewModeChip("کوتاه", viewMode == SmartMoneyViewMode.SHORT) {
+                DiagnosticLog.i("OH-SmartMoneyUI", "SMART_MONEY_VIEW_MODE_SELECTED mode=SHORT")
+                onViewModeChange(SmartMoneyViewMode.SHORT)
+            }
+            ViewModeChip("میانی", viewMode == SmartMoneyViewMode.MID) {
+                DiagnosticLog.i("OH-SmartMoneyUI", "SMART_MONEY_VIEW_MODE_SELECTED mode=MID")
+                onViewModeChange(SmartMoneyViewMode.MID)
+            }
             ViewModeChip(if (helpExpanded) "بستن راهنما" else "راهنما", helpExpanded) { helpExpanded = !helpExpanded }
         }
         if (helpExpanded) SmartMoneyHelp()

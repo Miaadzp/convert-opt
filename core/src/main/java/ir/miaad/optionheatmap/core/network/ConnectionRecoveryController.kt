@@ -375,6 +375,10 @@ object ConnectionRecoveryController {
     }
 
     private fun publish(value: ConnectionRecoveryStatus) {
+        val previous = mutableStatus.value
+        if (previous != value) {
+            DiagnosticLog.i(TAG, "CONNECTION_STATE_CHANGED from=${previous.phase} to=${value.phase} retryAttempt=${value.retryAttempt} nextAttemptAtMs=${value.nextAttemptAtMs} internetValidated=$internetValidated tsetmcUnavailable=$tsetmcUnavailable")
+        }
         mutableStatus.value = value
         listener?.invoke(value)
     }

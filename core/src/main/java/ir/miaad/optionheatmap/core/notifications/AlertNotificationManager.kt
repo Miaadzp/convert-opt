@@ -14,6 +14,7 @@ import androidx.core.content.ContextCompat
 import ir.miaad.optionheatmap.core.alerts.AlertEntry
 import ir.miaad.optionheatmap.core.monitor.AlertKind
 import ir.miaad.optionheatmap.core.settings.AppSettings
+import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
 
 data class AlertNotificationStatus(
     val notificationsAllowed: Boolean,
@@ -54,11 +55,20 @@ object AlertNotificationManager {
     }
 
     fun post(context: Context, entry: AlertEntry, settings: AppSettings) {
-        if (!settings.notificationsEnabled || !isKindEnabled(entry.alert.kind, settings)) return
+        if (!settings.notificationsEnabled || !isKindEnabled(entry.alert.kind, settings)) {
+            DiagnosticLog.i("OH-Notifications", "SYSTEM_NOTIFICATION_SKIPPED symbol=${entry.alert.symbol} reason=disabled_by_settings kind=${entry.alert.kind}")
+            return
+        }
         val currentStatus = status(context)
-        if (!currentStatus.notificationsAllowed || currentStatus.channelBlocked) return
+        if (!currentStatus.notificationsAllowed || currentStatus.channelBlocked) {
+            DiagnosticLog.w("OH-Notifications", "SYSTEM_NOTIFICATION_BLOCKED symbol=${entry.alert.symbol} permissionAllowed=${currentStatus.notificationsAllowed} channelBlocked=${currentStatus.channelBlocked}")
+            return
+        }
 
-        val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return
+        val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: run {
+            DiagnosticLog.e("OH-Notifications", "SYSTEM_NOTIFICATION_FAILED symbol=${entry.alert.symbol} reason=launch_intent_missing")
+            return
+        }
         launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         val notificationId = entry.notificationKey.hashCode()
         val pendingIntent = PendingIntent.getActivity(
@@ -81,6 +91,7 @@ object AlertNotificationManager {
             .build()
 
         NotificationManagerCompat.from(context).notify(notificationId, notification)
+        DiagnosticLog.i("OH-Notifications", "SYSTEM_NOTIFICATION_POSTED symbol=${entry.alert.symbol} kind=${entry.alert.kind} notificationId=$notificationId")
     }
 
     private fun isKindEnabled(kind: AlertKind, settings: AppSettings): Boolean = when (kind) {

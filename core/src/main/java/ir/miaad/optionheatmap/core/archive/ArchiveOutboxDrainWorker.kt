@@ -23,6 +23,7 @@ class ArchiveOutboxDrainWorker(
     }
 
     fun start(scope: CoroutineScope): Job = scope.launch {
+        DiagnosticLog.i("OH-ArchiveOutbox", "OUTBOX_DRAIN_WORKER_STARTED intervalMs=$intervalMs batchSize=$batchSize")
         while (isActive) {
             delay(intervalMs)
             drainOnce()
@@ -30,28 +31,37 @@ class ArchiveOutboxDrainWorker(
     }
 
     suspend fun drainOnce() {
+        DiagnosticLog.i("OH-ArchiveOutbox", "OUTBOX_DRAIN_CYCLE_STARTED")
         drainLane("FLOW_SHORT", queues.flowShort)
         drainLane("FLOW_MID", queues.flowMid)
         drainLane("SMART_MONEY_SHORT", queues.smartMoneyShort)
         drainLane("SMART_MONEY_MID", queues.smartMoneyMid)
+        DiagnosticLog.i("OH-ArchiveOutbox", "OUTBOX_DRAIN_CYCLE_FINISHED")
     }
 
     private suspend fun drainLane(name: String, queue: ArchiveOutboxQueue) {
+        var committedCount = 0
         try {
             while (true) {
                 val batch = queue.pending(batchSize)
-                if (batch.isEmpty()) return
+                if (batch.isEmpty()) {
+                    if (committedCount > 0) DiagnosticLog.i("OH-ArchiveOutbox", "OUTBOX_LANE_DRAINED lane=$name committed=$committedCount")
+                    return
+                }
+                DiagnosticLog.i("OH-ArchiveOutbox", "OUTBOX_BATCH_FOUND lane=$name count=${batch.size}")
 
                 for (item in batch) {
                     try {
                         when (val result = queue.commit(item.observation.observationId).status) {
                             ArchiveCommitStatus.COMMITTED,
-                            ArchiveCommitStatus.DUPLICATE_ACKNOWLEDGED -> Unit
+                            ArchiveCommitStatus.DUPLICATE_ACKNOWLEDGED -> committedCount++
                             ArchiveCommitStatus.NOT_FOUND,
                             ArchiveCommitStatus.OBSERVATION_ID_COLLISION -> {
                                 DiagnosticLog.e(
                                     "OH-ArchiveOutbox",
-                                    "Outbox commit stopped lane=$name id=${item.observation.observationId} status=$result"
+                                    "Outbox commit stopped lane=$name id=${item.observation.observationId} status=$result " +
+                                        "day=${item.symbolSnapshot.day.dayKey} minuteIndex=${ArchiveTimePolicy.positionAt(item.observation.timestampMs)?.minuteIndex} " +
+                                        "symbol=${item.observation.symbol} insCode=${item.observation.insCode} timestampMs=${item.observation.timestampMs}"
                                 )
                                 return
                             }
@@ -61,7 +71,9 @@ class ArchiveOutboxDrainWorker(
                     } catch (error: Exception) {
                         DiagnosticLog.e(
                             "OH-ArchiveOutbox",
-                            "Outbox commit failed lane=$name id=${item.observation.observationId}; row retained for next interval",
+                            "Outbox commit failed lane=$name id=${item.observation.observationId}; row retained for next interval " +
+                                "day=${item.symbolSnapshot.day.dayKey} minuteIndex=${ArchiveTimePolicy.positionAt(item.observation.timestampMs)?.minuteIndex} " +
+                                "symbol=${item.observation.symbol} insCode=${item.observation.insCode} timestampMs=${item.observation.timestampMs}",
                             error
                         )
                         return

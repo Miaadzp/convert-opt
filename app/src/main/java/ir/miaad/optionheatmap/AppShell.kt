@@ -63,6 +63,7 @@ import ir.miaad.optionheatmap.flowsmart.OrderFlowViewMode
 import ir.miaad.optionheatmap.flowsmart.SmartMoneyViewMode
 import ir.miaad.optionheatmap.flowsmart.SmartMoneyTableScreen
 import ir.miaad.optionheatmap.monitoroption.QueueState
+import ir.miaad.optionheatmap.ui.components.CompactTsetmcStatusBar
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -124,9 +125,7 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
         MaterialTheme(colorScheme = darkColorScheme(background = MonitorColors.Dark, surface = MonitorColors.Dark)) {
             Surface(Modifier.fillMaxSize(), color = MonitorColors.Dark, contentColor = MonitorColors.TextMain) {
                 Column(Modifier.fillMaxSize().systemBarsPadding()) {
-                    Button(onClick = onExportDiagnostic, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
-                        Text("ذخیره گزارش تشخیصی")
-                    }
+                    CompactTsetmcStatusBar(snapshots = snapshots)
                     Box(Modifier.weight(1f)) {
                         when {
                             calendarOpen -> CalendarScreen(onBack = { calendarOpen = false })
@@ -134,6 +133,7 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
                                 settings = settings,
                                 notificationStatus = notificationStatus,
                                 onOpenCalendar = { calendarOpen = true },
+                                onExportDiagnostic = onExportDiagnostic,
                                 onOpenNotificationSettings = {
                                     val intent = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
                                         putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)

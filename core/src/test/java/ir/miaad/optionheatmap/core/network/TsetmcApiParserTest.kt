@@ -18,12 +18,17 @@ class TsetmcApiParserTest {
         assertEquals(900.0, limits.minPrice, 0.0)
 
         val price = api.parsePriceInfo(
-            JSONObject("""{"closingPriceInfo":{"pDrCotVal":1050,"pClosing":1040,"priceYesterday":1000,"qTotTran5J":25000,"instrumentState":{"cEtaval":"A"}}}""")
+            JSONObject("""{"closingPriceInfo":{"pDrCotVal":1050,"pClosing":1040,"priceYesterday":1000,"qTotTran5J":25000,"finalLastDate":20261205,"lastHEven":101530,"instrumentState":{"cEtaval":"A"}}}""")
         )
         assertEquals(1050.0, price.lastTrade, 0.0)
         assertEquals(1000.0, price.yesterday, 0.0)
         assertEquals(25000.0, price.totalVolume, 0.0)
         assertEquals("A", price.cEtaval)
+        assertEquals(
+            java.time.LocalDate.of(2026, 12, 5).atTime(10, 15, 30)
+                .atZone(java.time.ZoneId.of("Asia/Tehran")).toInstant().toEpochMilli(),
+            price.lastTradeAtMs
+        )
 
         val best = api.parseBestLimits(
             JSONObject("""{"bestLimits":[{"number":1,"pMeDem":1100,"qTitMeDem":200,"pMeOf":1110,"qTitMeOf":300}]}""")
@@ -32,6 +37,19 @@ class TsetmcApiParserTest {
         assertEquals(200.0, best.bestLimit1.bidQty, 0.0)
         assertEquals(1110.0, best.bestLimit1.askPrice, 0.0)
         assertEquals(300.0, best.bestLimit1.askQty, 0.0)
+    }
+
+    @Test
+    fun missingOrInvalidLastTradeTimestampRemainsUnavailable() {
+        val missing = api.parsePriceInfo(
+            JSONObject("""{"closingPriceInfo":{"pDrCotVal":1050,"priceYesterday":1000,"qTotTran5J":25000}}""")
+        )
+        assertEquals(null, missing.lastTradeAtMs)
+
+        val invalid = api.parsePriceInfo(
+            JSONObject("""{"closingPriceInfo":{"pDrCotVal":1050,"priceYesterday":1000,"qTotTran5J":25000,"finalLastDate":20261340,"lastHEven":256199}}""")
+        )
+        assertEquals(null, invalid.lastTradeAtMs)
     }
 
     @Test

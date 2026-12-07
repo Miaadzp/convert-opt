@@ -140,6 +140,8 @@ class DataSyncService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        DiagnosticLog.initialize(this)
+        DiagnosticLog.i("OH-DataSync", "SERVICE_CREATED")
         synchronized(lifecycleLock) {
             serviceInstanceActive = true
             serviceStopping = false
@@ -155,6 +157,7 @@ class DataSyncService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        DiagnosticLog.i("OH-DataSync", "SERVICE_START_COMMAND action=${intent?.action ?: "default"} startId=$startId flags=$flags")
         synchronized(lifecycleLock) {
             startRequestPending = false
             if (serviceStopping && intent?.action != ACTION_STOP) {
@@ -216,6 +219,7 @@ class DataSyncService : Service() {
     }
 
     private fun startPolling() {
+        DiagnosticLog.i("OH-DataSync", "SERVICE_POLLING_STARTED")
         shortEngineScheduler.start(serviceScope)
         if (archiveOutboxDrainJob?.isActive != true) {
             archiveOutboxDrainJob = archiveOutboxDrainWorker.start(serviceScope)
@@ -251,9 +255,13 @@ class DataSyncService : Service() {
                             else "سرویس فعال • خارج از ساعات معاملات • دور $counter"
                         )
                     }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
                 } catch (error: Exception) {
+                    DiagnosticLog.e("OH-DataSync", "POLL_CYCLE_FAILED counter=$counter", error)
                     if (ConnectionRecoveryController.status.value.phase == ConnectionRecoveryPhase.CONNECTED) {
-                        updateNotification("خطای موقت دریافت داده؛ تلاش مجدد...")
+                        runCatching { updateNotification("خطای موقت دریافت داده؛ تلاش مجدد...") }
+                            .onFailure { DiagnosticLog.e("OH-DataSync", "POLL_ERROR_NOTIFICATION_FAILED", it) }
                     }
                 }
                 val elapsed = SystemClock.elapsedRealtime() - startedAt
@@ -503,6 +511,7 @@ class DataSyncService : Service() {
      * authorizes stopping. It never performs stopSelf or relinquishes owner ownership.
      */
     private suspend fun performStopAttempt(request: StopRequest): Boolean {
+        DiagnosticLog.i("OH-DataSync", "SERVICE_STOP_ATTEMPT reason=${request.reason} startId=${request.startId} expectedRevision=${request.expectedRevision}")
         pollingJob?.cancel()
         pollingJob = null
         monitoringWatcherJob?.cancel()
@@ -613,6 +622,7 @@ class DataSyncService : Service() {
 
     // Android 15+ invokes this after the dataSync foreground-service time quota.
     override fun onTimeout(startId: Int, fgsType: Int) {
+        DiagnosticLog.e("OH-DataSync", "ANDROID_DATA_SYNC_TIMEOUT startId=$startId fgsType=$fgsType")
         androidTimeoutReached = true
         synchronized(lifecycleLock) {
             serviceStopping = true
@@ -668,6 +678,7 @@ class DataSyncService : Service() {
     }
 
     override fun onDestroy() {
+        DiagnosticLog.i("OH-DataSync", "SERVICE_DESTROYED")
         // Close the start window before cancelling scopes. A concurrent Start either
         // observes this state and queues a restart, or observes the inactive state below.
         synchronized(lifecycleLock) { serviceStopping = true }

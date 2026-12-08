@@ -50,3 +50,18 @@ data class MonitorInput(
     val limits: DayLimits?,
     val preOpen: Boolean
 )
+
+/**
+ * Applies only order-book levels present in the latest response.
+ * Missing levels are retained from the previous snapshot instead of being erased.
+ */
+internal fun mergeBestLimits5(
+    previous: BestLimits5?,
+    incoming: BestLimits5?
+): BestLimits5? {
+    if (incoming == null) return previous
+    val merged = incoming.levels.mapIndexed { index, level ->
+        level ?: previous?.levels?.getOrNull(index)
+    }
+    return BestLimits5(merged)
+}

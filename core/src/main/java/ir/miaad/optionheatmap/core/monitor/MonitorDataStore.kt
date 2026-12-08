@@ -323,7 +323,7 @@ object MonitorDataStore {
         successfulData.price?.let { state.price = it }
         successfulData.best?.let {
             state.best = it
-            state.bestLimits5 = successfulData.bestLimits5
+            state.bestLimits5 = mergeBestLimits5(state.bestLimits5, successfulData.bestLimits5)
         }
 
         DiagnosticLog.i(

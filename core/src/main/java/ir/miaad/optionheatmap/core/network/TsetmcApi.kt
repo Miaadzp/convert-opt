@@ -277,9 +277,10 @@ class TsetmcApi {
     }
 
     /**
-     * Mirrors option-chain-smart-v2.9: prefer the explicit level number, then
-     * fall back to the row at the same array position when that level is absent.
-     * Missing or invalid side fields are represented as zero, as in the reference.
+     * Uses explicit level numbers when supplied. Positional fallback is allowed
+     * only for rows without a usable level number, so a sparse numbered response
+     * cannot accidentally assign (for example) level 5 to level 2.
+     * Missing levels remain null and are merged with the previous snapshot by the store.
      */
     private fun parseBestLimits5(rows: JSONArray): BestLimits5? {
         if (rows.length() == 0) return null
@@ -292,7 +293,10 @@ class TsetmcApi {
                     break
                 }
             }
-            val row = numberedRow ?: rows.optJSONObject(number - 1)
+            val positionalRow = rows.optJSONObject(number - 1)
+            val row = numberedRow ?: positionalRow?.takeIf {
+                !it.has("number") || it.isNull("number") || it.optInt("number", -1) == number
+            }
             row?.let {
                 OrderBookLevel(
                     number = number,

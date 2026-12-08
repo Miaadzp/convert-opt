@@ -60,6 +60,17 @@ class TsetmcApiParserTest {
     }
 
     @Test
+    fun sparseExplicitLevelsAreNotReassignedByPositionalFallback() {
+        val best = api.parseBestLimits(
+            JSONObject("""{"bestLimits":[{"number":1,"pMeDem":1100,"qTitMeDem":200,"pMeOf":1110,"qTitMeOf":300},{"number":5,"pMeDem":1500,"qTitMeDem":50,"pMeOf":1510,"qTitMeOf":60}]}""")
+        )
+
+        assertEquals(1100.0, best.bestLimits5?.level(1)?.bidPrice ?: 0.0, 0.0)
+        assertEquals(null, best.bestLimits5?.level(2))
+        assertEquals(1500.0, best.bestLimits5?.level(5)?.bidPrice ?: 0.0, 0.0)
+    }
+
+    @Test
     fun malformedRequiredFieldsFailModelParsing() {
         val missingPrice = JSONObject("""{"closingPriceInfo":{"priceYesterday":1000,"qTotTran5J":200}}""")
         assertThrows(IOException::class.java) { api.parsePriceInfo(missingPrice) }

@@ -67,7 +67,7 @@ object ArchiveDiagnosticsRepository {
             pendingBytes = bytes,
             pendingCounts = counts,
             oldestPendingQueuedAtMs = dao.oldestPendingQueuedAtMs(),
-            archiveDayCount = dao.countArchiveDays(),
+            archiveDayCount = dao.countArchivedDaysWithData(),
             archiveMinuteCount = dao.countArchiveMinutes(),
             latestArchivedDayKey = dao.getLatestArchivedDayWithData()?.dayKey,
             dataIntegrity = integrity,

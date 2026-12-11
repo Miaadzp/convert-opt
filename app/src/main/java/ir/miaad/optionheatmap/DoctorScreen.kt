@@ -13,10 +13,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import ir.miaad.optionheatmap.core.archive.ArchiveDatabase
-import ir.miaad.optionheatmap.core.archive.ArchiveEngineType
+import ir.miaad.optionheatmap.core.archive.ArchiveDiagnosticsRepository
 import ir.miaad.optionheatmap.core.archive.ArchiveOutboxCapacityPolicy
 import ir.miaad.optionheatmap.core.diagnostics.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 
 @Composable
 fun DoctorScreen(currentIssues: List<DiagnosticIssue>, onBack: () -> Unit) {
@@ -24,41 +27,63 @@ fun DoctorScreen(currentIssues: List<DiagnosticIssue>, onBack: () -> Unit) {
     var history by remember { mutableStateOf(emptyList<DiagnosticEvent>()) }
     var archiveText by remember { mutableStateOf("در حال بررسی صف‌های آرشیو...") }
     var archiveError by remember { mutableStateOf<String?>(null) }
+    val monitoringOff = currentIssues.any { it.id == "monitoring.off" }
 
     LaunchedEffect(context, currentIssues) {
-        DiagnosticEventStore.initialize(context)
-        DiagnosticEventStore.updateActiveIssues(currentIssues)
-        try {
-            val dao = ArchiveDatabase.getInstance(context).archiveDao()
-            val bytes = dao.sumPendingOutboxBytes()
-            val lanes = ArchiveEngineType.values().map { it.name to dao.countPendingOutbox(it.name) }
-            archiveText = "مصرف صف: ${bytesLabel(bytes)} از ${bytesLabel(ArchiveOutboxCapacityPolicy.CAPACITY_BYTES)}\n" +
-                lanes.joinToString(" • ") { "${laneName(it.first)}: ${it.second}" }
-            DiagnosticEventStore.resolve("archive.database.read")
-            if (bytes >= ArchiveOutboxCapacityPolicy.WARNING_BYTES) {
-                archiveError = "صف آرشیو به آستانه هشدار رسیده است."
-                DiagnosticEventStore.report(DiagnosticIssue("archive.capacity.warning", "ذخیره‌سازی و آرشیو",
-                    DiagnosticSeverity.WARNING, "ظرفیت صف آرشیو رو به تکمیل است", archiveError.orEmpty()))
-            } else {
-                archiveError = null
-                DiagnosticEventStore.resolve("archive.capacity.warning")
+        while (isActive) {
+            withContext(Dispatchers.IO) {
+                DiagnosticEventStore.initialize(context)
+                DiagnosticEventStore.updateActiveIssues(currentIssues)
             }
-        } catch (error: Exception) {
-            archiveError = "خواندن پایگاه داده آرشیو ناموفق بود: ${error.message ?: "خطای نامشخص"}"
-            DiagnosticEventStore.report(
-                DiagnosticIssue("archive.database.read", "ذخیره‌سازی و آرشیو", DiagnosticSeverity.ERROR,
-                    "دسترسی به پایگاه داده آرشیو ناموفق است", archiveError.orEmpty())
-            )
+
+            if (monitoringOff) {
+                archiveText = "رصد خاموش است"
+                archiveError = null
+            } else {
+                try {
+                    val archive = withContext(Dispatchers.IO) {
+                        ArchiveDiagnosticsRepository.read(context)
+                    }
+                    archiveText = "مصرف صف: ${bytesLabel(archive.pendingBytes)} از ${bytesLabel(ArchiveOutboxCapacityPolicy.CAPACITY_BYTES)}\n" +
+                        archive.pendingCounts.entries.joinToString(" • ") { "${laneName(it.key)}: ${it.value}" }
+                    withContext(Dispatchers.IO) {
+                        DiagnosticEventStore.resolve("archive.database.read")
+                        if (archive.pendingBytes >= ArchiveOutboxCapacityPolicy.WARNING_BYTES) {
+                            DiagnosticEventStore.report(DiagnosticIssue(
+                                "archive.capacity.warning", "ذخیره‌سازی و آرشیو", DiagnosticSeverity.WARNING,
+                                "ظرفیت صف آرشیو رو به تکمیل است", "صف آرشیو به آستانه هشدار رسیده است."
+                            ))
+                        } else {
+                            DiagnosticEventStore.resolve("archive.capacity.warning")
+                        }
+                    }
+                    archiveError = if (archive.pendingBytes >= ArchiveOutboxCapacityPolicy.WARNING_BYTES) {
+                        "صف آرشیو به آستانه هشدار رسیده است."
+                    } else null
+                } catch (error: Exception) {
+                    archiveError = "خواندن پایگاه داده آرشیو ناموفق بود: ${error.message ?: "خطای نامشخص"}"
+                    withContext(Dispatchers.IO) {
+                        DiagnosticEventStore.report(DiagnosticIssue(
+                            "archive.database.read", "ذخیره‌سازی و آرشیو", DiagnosticSeverity.ERROR,
+                            "دسترسی به پایگاه داده آرشیو ناموفق است", archiveError.orEmpty()
+                        ))
+                    }
+                }
+            }
+
+            history = withContext(Dispatchers.IO) { DiagnosticEventStore.snapshot() }
+            delay(10_000L)
         }
-        history = DiagnosticEventStore.snapshot()
     }
 
-    val active = history.filter { it.resolvedAtMs == null }
+    val active = history.filter { it.resolvedAtMs == null }.let { events ->
+        if (monitoringOff) events.filter { it.id == "monitoring.off" } else events
+    }
     val resolved = history.filter { it.resolvedAtMs != null }
     val overall = when {
+        monitoringOff -> "رصد خاموش"
         active.any { it.severity == DiagnosticSeverity.ERROR } -> "اختلال"
         active.any { it.severity == DiagnosticSeverity.WARNING } -> "نیازمند بررسی"
-        active.any { it.id == "monitoring.off" } -> "رصد خاموش"
         else -> "سالم"
     }
     val overallColor = when (overall) {
@@ -78,19 +103,23 @@ fun DoctorScreen(currentIssues: List<DiagnosticIssue>, onBack: () -> Unit) {
         }
         Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF16334D))) {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text("وضعیت کلی: $overall", color = overallColor, fontSize = 18.sp)
-                Text("مشکلات فعال: ${active.size}  •  سوابق ۷ روز اخیر: ${history.size}", color = Color.White, fontSize = 13.sp)
-                Text("سوابق رفع‌شده پس از ۷ روز خودکار پاک می‌شوند.", color = Color(0xFFB7C9D8), fontSize = 11.sp)
+                Text(if (monitoringOff) "رصد خاموش است" else "وضعیت کلی: $overall", color = overallColor, fontSize = 18.sp)
+                if (!monitoringOff) {
+                    Text("مشکلات فعال: ${active.size}  •  سوابق ۷ روز اخیر: ${history.size}", color = Color.White, fontSize = 13.sp)
+                    Text("سوابق رفع‌شده پس از ۷ روز خودکار پاک می‌شوند.", color = Color(0xFFB7C9D8), fontSize = 11.sp)
+                }
             }
         }
-        Text("مشکلات فعال", color = Color.White, fontSize = 16.sp)
-        if (active.isEmpty()) Text("مورد فعالی شناسایی نشده است.", color = Color(0xFFB7C9D8))
-        active.forEach { DoctorEventCard(it) }
-        Text("ذخیره‌سازی و آرشیو", color = Color.White, fontSize = 16.sp)
-        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF16334D))) {
-            Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                Text(archiveText, color = Color.White, fontSize = 13.sp)
-                archiveError?.let { Text(it, color = Color(0xFFFF7777), fontSize = 12.sp) }
+        if (!monitoringOff) {
+            Text("مشکلات فعال", color = Color.White, fontSize = 16.sp)
+            if (active.isEmpty()) Text("مورد فعالی شناسایی نشده است.", color = Color(0xFFB7C9D8))
+            active.forEach { DoctorEventCard(it) }
+            Text("ذخیره‌سازی و آرشیو", color = Color.White, fontSize = 16.sp)
+            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF16334D))) {
+                Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                    Text(archiveText, color = Color.White, fontSize = 13.sp)
+                    archiveError?.let { Text(it, color = Color(0xFFFF7777), fontSize = 12.sp) }
+                }
             }
         }
         Text("سوابق و مشکلات رفع‌شده", color = Color.White, fontSize = 16.sp)

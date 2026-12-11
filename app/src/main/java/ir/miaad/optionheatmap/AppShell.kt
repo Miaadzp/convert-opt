@@ -6,7 +6,6 @@ import ir.miaad.optionheatmap.core.alerts.AlertCenter
 import ir.miaad.optionheatmap.core.data.WatchlistRepository
 import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
 import ir.miaad.optionheatmap.core.diagnostics.DiagnosticIssue
-import ir.miaad.optionheatmap.core.diagnostics.DiagnosticEventStore
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -111,10 +110,6 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
     val notificationStatus = remember(context, appResumed) { AlertNotificationManager.status(context) }
     val rows = remember(snapshots) { snapshots.map { it.toMonitorRow() } }
 
-    LaunchedEffect(Unit) {
-        DiagnosticEventStore.initialize(context)
-    }
-
     LaunchedEffect(appResumed) {
         DiagnosticLog.i(DIAG_TAG, "APP_LIFECYCLE resumed=$appResumed")
     }
@@ -139,7 +134,13 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
         MaterialTheme(colorScheme = darkColorScheme(background = MonitorColors.Dark, surface = MonitorColors.Dark)) {
             Surface(Modifier.fillMaxSize(), color = MonitorColors.Dark, contentColor = MonitorColors.TextMain) {
                 Column(Modifier.fillMaxSize().systemBarsPadding()) {
-                    CompactTsetmcStatusBar(snapshots = snapshots, settings = settings, watchlist = watchlist, onOpenDoctor = { issues -> doctorIssues = issues; doctorOpen = true })
+                    CompactTsetmcStatusBar(
+                        snapshots = snapshots,
+                        settings = settings,
+                        watchlist = watchlist,
+                        onOpenDoctor = { issues -> doctorIssues = issues; doctorOpen = true },
+                        onIssuesChanged = { doctorIssues = it }
+                    )
                     Box(Modifier.weight(1f)) {
                         when {
                             doctorOpen -> DoctorScreen(currentIssues = doctorIssues, onBack = { doctorOpen = false })

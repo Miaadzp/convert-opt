@@ -31,6 +31,8 @@ import ir.miaad.optionheatmap.core.service.DataSyncService
 import ir.miaad.optionheatmap.core.settings.AppSettings
 import ir.miaad.optionheatmap.monitoroption.MonitorColors
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -53,7 +55,8 @@ fun CompactTsetmcStatusBar(
     snapshots: List<MonitorSymbolSnapshot>,
     settings: AppSettings,
     watchlist: List<WatchlistItem>,
-    onOpenDoctor: (List<DiagnosticIssue>) -> Unit
+    onOpenDoctor: (List<DiagnosticIssue>) -> Unit,
+    onIssuesChanged: (List<DiagnosticIssue>) -> Unit
 ) {
     val connection by ConnectionRecoveryController.status.collectAsStateWithLifecycle()
     val calendarState by WorkCalendarRepository.state.collectAsStateWithLifecycle()
@@ -91,16 +94,16 @@ fun CompactTsetmcStatusBar(
     val enabledCodes = remember(watchlist) { watchlist.filter { it.enabled }.map { it.insCode }.toSet() }
     val activeSnapshots = remember(snapshots, enabledCodes) { snapshots.filter { it.insCode != null && it.insCode in enabledCodes } }
     val endpointSuccesses = activeSnapshots.flatMap {
-        listOf(it.infoHealth.lastSuccessMs, it.priceHealth.lastSuccessMs, it.bestHealth.lastSuccessMs)
+        listOf(it.searchHealth.lastSuccessMs, it.infoHealth.lastSuccessMs, it.priceHealth.lastSuccessMs, it.bestHealth.lastSuccessMs)
     }.filterNotNull()
     val latestEndpointSuccess = endpointSuccesses.maxOrNull()
     val endpointFailed = activeSnapshots.any {
-        it.infoHealth.status == DataFreshness.ERROR ||
+        it.searchHealth.status == DataFreshness.ERROR || it.infoHealth.status == DataFreshness.ERROR ||
             it.priceHealth.status == DataFreshness.ERROR ||
             it.bestHealth.status == DataFreshness.ERROR
     }
     val endpointDelayed = marketOpen && enabledCodes.isNotEmpty() && activeSnapshots.any { snapshot ->
-        listOf(snapshot.infoHealth, snapshot.priceHealth, snapshot.bestHealth).any { health ->
+        listOf(snapshot.searchHealth, snapshot.infoHealth, snapshot.priceHealth, snapshot.bestHealth).any { health ->
             health.lastSuccessMs?.let { clockMs - it > ENDPOINT_REFRESH_INTERVAL_MS * HEALTH_GRACE_MULTIPLIER } ?: true
         }
     }
@@ -179,7 +182,8 @@ fun CompactTsetmcStatusBar(
                     add(DiagnosticIssue("symbol.snapshot.$code", "دریافت نماد", DiagnosticSeverity.WARNING,
                         "داده‌ای برای $symbol دریافت نشده است", "نماد در فهرست رصد فعال است، اما هنوز تصویر داده‌ای برای آن ثبت نشده است."))
                 } else if (snapshot != null) {
-                    listOf("اطلاعات نماد" to ("info" to snapshot.infoHealth), "قیمت" to ("price" to snapshot.priceHealth),
+                    listOf("جست‌وجوی نماد" to ("search" to snapshot.searchHealth),
+                        "اطلاعات نماد" to ("info" to snapshot.infoHealth), "قیمت" to ("price" to snapshot.priceHealth),
                         "دفتر سفارش" to ("best" to snapshot.bestHealth)).forEach { (label, pair) ->
                         val health = pair.second
                         if (health.status == DataFreshness.ERROR) {
@@ -223,8 +227,11 @@ fun CompactTsetmcStatusBar(
         }
     }
     LaunchedEffect(doctorIssues) {
-        DiagnosticEventStore.initialize(context)
-        DiagnosticEventStore.updateActiveIssues(doctorIssues)
+        withContext(Dispatchers.IO) {
+            DiagnosticEventStore.initialize(context)
+            DiagnosticEventStore.updateActiveIssues(doctorIssues)
+        }
+        onIssuesChanged(doctorIssues)
     }
 
     Row(
@@ -265,3 +272,4 @@ fun CompactTsetmcStatusBar(
  * با افزودن هر قابلیت جدید، وضعیت سلامت آن و زمان‌های مهم مرتبط با آن را
  * نیز به پنجره status اضافه کنید؛ تعریف موعد به‌روزرسانی باید از زمان‌بندی همان قابلیت پیروی کند.
  */
+}

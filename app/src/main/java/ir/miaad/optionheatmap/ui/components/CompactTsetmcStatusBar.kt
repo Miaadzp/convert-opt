@@ -2,6 +2,8 @@ package ir.miaad.optionheatmap.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -184,7 +186,10 @@ fun CompactTsetmcStatusBar(
             onDismissRequest = { detailsOpen = false },
             title = { Text("وضعیت نرم‌افزار") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(
+                    modifier = Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     Text("وضعیت: " + when (level) {
                         HealthLevel.GOOD -> "سالم"
                         HealthLevel.DELAYED -> "با تأخیر"

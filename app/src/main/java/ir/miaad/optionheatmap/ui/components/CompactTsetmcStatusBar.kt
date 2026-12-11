@@ -34,6 +34,10 @@ import java.time.ZoneId
 
 private enum class HealthLevel { GOOD, DELAYED, BROKEN, STOPPED }
 
+private const val ENDPOINT_REFRESH_INTERVAL_MS = 10_000L
+private const val HEALTH_GRACE_MULTIPLIER = 2L
+private const val CALENDAR_REFRESH_INTERVAL_MS = 24L * 60L * 60L * 1_000L
+
 private fun timeText(value: Long?): String = value?.takeIf { it > 0L }?.let {
     SimpleDateFormat("yyyy/MM/dd  HH:mm:ss", Locale.US).format(Date(it))
 } ?: "ثبت نشده"
@@ -45,6 +49,7 @@ fun CompactTsetmcStatusBar(
     watchlist: List<WatchlistItem>
 ) {
     val connection by ConnectionRecoveryController.status.collectAsStateWithLifecycle()
+    val calendarState by WorkCalendarRepository.state.collectAsStateWithLifecycle()
     val traffic by ApiTrafficStats.stats.collectAsStateWithLifecycle()
     val flowShort by ShortEngineRegistry.flow.results.collectAsStateWithLifecycle()
     val smartShort by ShortEngineRegistry.smartMoney.results.collectAsStateWithLifecycle()
@@ -89,7 +94,7 @@ fun CompactTsetmcStatusBar(
     }
     val endpointDelayed = marketOpen && enabledCodes.isNotEmpty() && activeSnapshots.any { snapshot ->
         listOf(snapshot.infoHealth, snapshot.priceHealth, snapshot.bestHealth).any { health ->
-            health.lastSuccessMs == null || clockMs - health.lastSuccessMs > 20_000L
+            health.lastSuccessMs?.let { clockMs - it > ENDPOINT_REFRESH_INTERVAL_MS * HEALTH_GRACE_MULTIPLIER } ?: true
         }
     }
 
@@ -103,7 +108,7 @@ fun CompactTsetmcStatusBar(
                 is SmartMoneyMidResult -> result.timestampMs
                 else -> 0L
             }
-            timestamp <= 0L || clockMs - timestamp > intervalSeconds * 1_000L
+            timestamp <= 0L || clockMs - timestamp > intervalSeconds * 1_000L * HEALTH_GRACE_MULTIPLIER
         }
     }
 
@@ -111,6 +116,8 @@ fun CompactTsetmcStatusBar(
     val smartLate = overdue(smartShort, settings.smartRefreshSeconds)
     val flowMidLate = overdue(flowMid, settings.flowMidRefreshSeconds)
     val smartMidLate = overdue(smartMid, settings.smartMidRefreshSeconds)
+    val calendarDelayed = calendarState.lastUpdatedMs <= 0L ||
+        clockMs - calendarState.lastUpdatedMs > CALENDAR_REFRESH_INTERVAL_MS
     val serviceActive = DataSyncService.isServiceActive()
     val level = when {
         !settings.monitoringRequested -> HealthLevel.STOPPED
@@ -119,7 +126,7 @@ fun CompactTsetmcStatusBar(
         connection.phase == ConnectionRecoveryPhase.STARTING ||
             connection.phase == ConnectionRecoveryPhase.VERIFYING -> HealthLevel.DELAYED
         endpointFailed -> HealthLevel.BROKEN
-        endpointDelayed || flowLate || smartLate || flowMidLate || smartMidLate -> HealthLevel.DELAYED
+        endpointDelayed || flowLate || smartLate || flowMidLate || smartMidLate || calendarDelayed -> HealthLevel.DELAYED
         connection.phase == ConnectionRecoveryPhase.CONNECTED ||
             connection.phase == ConnectionRecoveryPhase.RECOVERED -> HealthLevel.GOOD
         else -> HealthLevel.DELAYED
@@ -187,6 +194,51 @@ fun CompactTsetmcStatusBar(
                     Text("اتصال: $connectionLabel")
                     Text("بازار: $marketLabel")
                     Text("سرویس دریافت: " + if (serviceActive) "فعال" else "غیرفعال")
+                    Text("تقویم: " + if (calendarDelayed) "نیازمند به‌روزرسانی" else "به‌روز")
+                    Text("آخرین بررسی موفق تقویم: ${timeText(calendarState.lastUpdatedMs.takeIf { it > 0L })}")
+                    val healthReasons = buildList {
+                        if (settings.monitoringRequested && !serviceActive) add("قرمز: سرویس دریافت داده فعال نیست")
+                        if (connection.phase == ConnectionRecoveryPhase.DEVICE_OFFLINE) add("قرمز: اینترنت دستگاه قطع است")
+                        if (connection.phase == ConnectionRecoveryPhase.RETRYING) add("قرمز: ارتباط با TSETMC برقرار نیست و تلاش مجدد در جریان است")
+                        if (connection.phase == ConnectionRecoveryPhase.STARTING) add("زرد: اتصال به TSETMC هنوز در حال بررسی است")
+                        if (connection.phase == ConnectionRecoveryPhase.VERIFYING) add("زرد: دسترسی به TSETMC در حال تأیید است")
+                        activeSnapshots.forEach { snapshot ->
+                            listOf(
+                                "اطلاعات نماد" to snapshot.infoHealth,
+                                "قیمت" to snapshot.priceHealth,
+                                "دفتر سفارش" to snapshot.bestHealth
+                            ).forEach { (label, health) ->
+                                if (health.status == DataFreshness.ERROR) {
+                                    add("قرمز: دریافت $label برای ${snapshot.symbol} ناموفق بود؛ ${health.message ?: "خطای نامشخص"}")
+                                } else if (marketOpen && (health.lastSuccessMs?.let { clockMs - it > ENDPOINT_REFRESH_INTERVAL_MS * HEALTH_GRACE_MULTIPLIER } ?: true)) {
+                                    add("زرد: دریافت $label برای ${snapshot.symbol} بیش از موعد به‌روزرسانی عقب افتاده است")
+                                }
+                            }
+                        }
+                        fun staleCodes(results: Map<String, out Any>, intervalSeconds: Int): List<String> =
+                            enabledCodes.filter { code ->
+                                val timestamp = when (val result = results[code]) {
+                                    is FlowEngineResult -> result.timestampMs
+                                    is SmartMoneyEngineResult -> result.timestampMs
+                                    is FlowMidResult -> result.timestampMs
+                                    is SmartMoneyMidResult -> result.timestampMs
+                                    else -> 0L
+                                }
+                                timestamp <= 0L || clockMs - timestamp > intervalSeconds * 1_000L * HEALTH_GRACE_MULTIPLIER
+                            }.map { code -> watchlist.firstOrNull { it.insCode == code }?.symbol ?: code }
+                        if (marketOpen) {
+                            staleCodes(flowShort, settings.flowRefreshSeconds).forEach { add("زرد: موتور جریان سفارش کوتاه برای $it دیرکرد دارد") }
+                            staleCodes(smartShort, settings.smartRefreshSeconds).forEach { add("زرد: موتور پول هوشمند کوتاه برای $it دیرکرد دارد") }
+                            staleCodes(flowMid, settings.flowMidRefreshSeconds).forEach { add("زرد: موتور جریان سفارش میانی برای $it دیرکرد دارد") }
+                            staleCodes(smartMid, settings.smartMidRefreshSeconds).forEach { add("زرد: موتور پول هوشمند میانی برای $it دیرکرد دارد") }
+                        }
+                        if (calendarDelayed) add("زرد: تقویم معاملاتی به‌روز نشده یا آخرین بررسی موفق آن بیش از ۲۴ ساعت قبل بوده است")
+                    }
+                    if (healthReasons.isNotEmpty()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text("دلایل تغییر رنگ نشانگر:")
+                        healthReasons.forEach { Text("• $it") }
+                    }
                     Text("آخرین معامله: ${timeText(lastTrade)}")
                     Text("آخرین دریافت موفق اطلاعات نماد: ${timeText(activeSnapshots.mapNotNull { it.infoHealth.lastSuccessMs }.maxOrNull())}")
                     Text("آخرین دریافت موفق قیمت: ${timeText(activeSnapshots.mapNotNull { it.priceHealth.lastSuccessMs }.maxOrNull())}")

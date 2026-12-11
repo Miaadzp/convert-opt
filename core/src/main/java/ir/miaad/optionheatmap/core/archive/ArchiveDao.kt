@@ -105,6 +105,16 @@ interface ArchiveDao {
     @Query("SELECT COUNT(*) FROM archive_days")
     suspend fun countArchiveDays(): Long
 
+    @Query("""
+        SELECT COUNT(*) FROM archive_days AS d
+        WHERE d.day_state = 'ARCHIVED'
+          AND EXISTS (
+              SELECT 1 FROM archive_engine_minutes AS m
+              WHERE m.day_key = d.day_key
+          )
+    """)
+    suspend fun countArchivedDaysWithData(): Long
+
     @Query("SELECT COUNT(*) FROM archive_engine_minutes")
     suspend fun countArchiveMinutes(): Long
 

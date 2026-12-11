@@ -116,8 +116,8 @@ fun CompactTsetmcStatusBar(
 
     val flowLate = overdue(flowShort, settings.flowRefreshSeconds)
     val smartLate = overdue(smartShort, settings.smartRefreshSeconds)
-    val flowMidLate = overdue(flowMid, settings.flowMidRefreshSeconds)
-    val smartMidLate = overdue(smartMid, settings.smartMidRefreshSeconds)
+    val flowMidLate = overdue(flowMid, settings.flowRefreshSeconds)
+    val smartMidLate = overdue(smartMid, settings.smartRefreshSeconds)
     val calendarDelayed = calendarState.lastUpdatedMs <= 0L ||
         clockMs - calendarState.lastUpdatedMs > CALENDAR_REFRESH_INTERVAL_MS
     val serviceActive = DataSyncService.isServiceActive()
@@ -234,8 +234,8 @@ fun CompactTsetmcStatusBar(
                         if (marketOpen) {
                             staleCodes(flowShort, settings.flowRefreshSeconds).forEach { add("زرد: موتور جریان سفارش کوتاه برای $it دیرکرد دارد") }
                             staleCodes(smartShort, settings.smartRefreshSeconds).forEach { add("زرد: موتور پول هوشمند کوتاه برای $it دیرکرد دارد") }
-                            staleCodes(flowMid, settings.flowMidRefreshSeconds).forEach { add("زرد: موتور جریان سفارش میانی برای $it دیرکرد دارد") }
-                            staleCodes(smartMid, settings.smartMidRefreshSeconds).forEach { add("زرد: موتور پول هوشمند میانی برای $it دیرکرد دارد") }
+                            staleCodes(flowMid, settings.flowRefreshSeconds).forEach { add("زرد: موتور جریان سفارش میانی برای $it دیرکرد دارد") }
+                            staleCodes(smartMid, settings.smartRefreshSeconds).forEach { add("زرد: موتور پول هوشمند میانی برای $it دیرکرد دارد") }
                         }
                         if (calendarDelayed) add("زرد: تقویم معاملاتی به‌روز نشده یا آخرین بررسی موفق آن بیش از ۲۴ ساعت قبل بوده است")
                         if (isEmpty() && level == HealthLevel.DELAYED) add("زرد: وضعیت اتصال یا یکی از اجزای رصد هنوز به حالت پایدار نرسیده است")

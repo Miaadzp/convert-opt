@@ -233,6 +233,8 @@ fun CompactTsetmcStatusBar(
                             staleCodes(smartMid, settings.smartMidRefreshSeconds).forEach { add("زرد: موتور پول هوشمند میانی برای $it دیرکرد دارد") }
                         }
                         if (calendarDelayed) add("زرد: تقویم معاملاتی به‌روز نشده یا آخرین بررسی موفق آن بیش از ۲۴ ساعت قبل بوده است")
+                        if (isEmpty() && level == HealthLevel.DELAYED) add("زرد: وضعیت اتصال یا یکی از اجزای رصد هنوز به حالت پایدار نرسیده است")
+                        if (isEmpty() && level == HealthLevel.BROKEN) add("قرمز: یکی از اجزای اصلی برنامه دچار اختلال شده است")
                     }
                     if (healthReasons.isNotEmpty()) {
                         Spacer(Modifier.height(4.dp))

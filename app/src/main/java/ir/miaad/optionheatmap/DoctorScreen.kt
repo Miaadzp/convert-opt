@@ -58,14 +58,14 @@ fun DoctorScreen(currentIssues: List<DiagnosticIssue>, onBack: () -> Unit) {
                         ir.miaad.optionheatmap.core.archive.ArchiveOutboxDrainHealth.STOPPED_WITH_PENDING -> "متوقف با رکورد معوق"
                         ir.miaad.optionheatmap.core.archive.ArchiveOutboxDrainHealth.STALLED -> "بدون پیشرفت؛ احتمال گیرکردن"
                     }
-                    archiveText = "سلامت پایگاه داده و آرشیو: $integrityLabel\\n" +
-                        "روزهای آرشیوشده: ${archive.archiveDayCount} • خانه‌های دقیقه‌ای: ${archive.archiveMinuteCount}\\n" +
-                        "آخرین روز آرشیوشده: ${archive.latestArchivedDayKey ?: "ندارد"}\\n" +
-                        "تخلیه صف: $drainLabel\\n" +
-                        "قدیمی‌ترین رکورد منتظر: ${oldestAgeMs?.let(::durationLabel) ?: "ندارد"}\\n" +
-                        "مصرف صف: ${bytesLabel(archive.pendingBytes)} از ${bytesLabel(ArchiveOutboxCapacityPolicy.CAPACITY_BYTES)}\\n" +
+                    archiveText = "سلامت پایگاه داده و آرشیو: $integrityLabel\n" +
+                        "روزهای آرشیوشده: ${archive.archiveDayCount} • خانه‌های دقیقه‌ای: ${archive.archiveMinuteCount}\n" +
+                        "آخرین روز آرشیوشده: ${archive.latestArchivedDayKey ?: "ندارد"}\n" +
+                        "تخلیه صف: $drainLabel\n" +
+                        "قدیمی‌ترین رکورد منتظر: ${oldestAgeMs?.let(::durationLabel) ?: "ندارد"}\n" +
+                        "مصرف صف: ${bytesLabel(archive.pendingBytes)} از ${bytesLabel(ArchiveOutboxCapacityPolicy.CAPACITY_BYTES)}\n" +
                         archive.pendingCounts.entries.joinToString(" • ") { "${laneName(it.key)}: ${it.value}" } +
-                        if (integrity.isHealthy) "" else "\\nمغایرت‌ها: FK=${integrity.foreignKeyViolations}، روز=${integrity.invalidDayRows}، دقیقه=${integrity.invalidMinuteRows}، تجمیع=${integrity.inconsistentMinuteAggregates}، رسید یتیم=${integrity.orphanReceipts}، SQLite=${integrity.sqliteIntegrity}"
+                        if (integrity.isHealthy) "" else "\nمغایرت‌ها: FK=${integrity.foreignKeyViolations}، روز=${integrity.invalidDayRows}، دقیقه=${integrity.invalidMinuteRows}، تجمیع=${integrity.inconsistentMinuteAggregates}، رسید یتیم=${integrity.orphanReceipts}، SQLite=${integrity.sqliteIntegrity}"
                     withContext(Dispatchers.IO) {
                         DiagnosticEventStore.resolve("archive.database.read")
                         if (!integrity.isHealthy) {

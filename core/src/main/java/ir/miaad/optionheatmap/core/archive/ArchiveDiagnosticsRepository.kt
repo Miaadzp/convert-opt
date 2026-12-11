@@ -58,6 +58,8 @@ object ArchiveDiagnosticsRepository {
 
     suspend fun read(context: Context): ArchiveDiagnosticsSnapshot {
         val database = ArchiveDatabase.getInstance(context.applicationContext)
+        // Close any prior OPEN day before reporting the latest completed archive date.
+        ArchiveStorage(database).reconcileDay()
         val dao = database.archiveDao()
         val bytes = dao.sumPendingOutboxBytes()
         val counts = ArchiveEngineType.values().associate { it.name to dao.countPendingOutbox(it.name) }

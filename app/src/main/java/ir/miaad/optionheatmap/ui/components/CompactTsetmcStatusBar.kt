@@ -188,7 +188,10 @@ fun CompactTsetmcStatusBar(
                     Text("بازار: $marketLabel")
                     Text("سرویس دریافت: " + if (serviceActive) "فعال" else "غیرفعال")
                     Text("آخرین معامله: ${timeText(lastTrade)}")
-                    Text("آخرین دریافت موفق داده: ${timeText(latestEndpointSuccess)}")
+                    Text("آخرین دریافت موفق اطلاعات نماد: ${timeText(activeSnapshots.mapNotNull { it.infoHealth.lastSuccessMs }.maxOrNull())}")
+                    Text("آخرین دریافت موفق قیمت: ${timeText(activeSnapshots.mapNotNull { it.priceHealth.lastSuccessMs }.maxOrNull())}")
+                    Text("آخرین دریافت موفق دفتر سفارش: ${timeText(activeSnapshots.mapNotNull { it.bestHealth.lastSuccessMs }.maxOrNull())}")
+                    Text("آخرین دریافت موفق جست‌وجو: ${timeText(activeSnapshots.mapNotNull { it.searchHealth.lastSuccessMs }.maxOrNull())}")
                     Text("آخرین تحلیل رصد صف: ${timeText(lastCompleteAnalysis)}")
                     engineTimes.forEach { (name, timestamp) -> Text("آخرین خروجی $name: ${timeText(timestamp)}") }
                     Text("تلاش بعدی اتصال: ${timeText(connection.nextAttemptAtMs.takeIf { it > 0L })}")

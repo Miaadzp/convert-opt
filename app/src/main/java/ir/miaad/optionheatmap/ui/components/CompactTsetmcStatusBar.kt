@@ -67,7 +67,6 @@ fun CompactTsetmcStatusBar(
     val smartMid by ShortEngineRegistry.smartMoneyMid.results.collectAsStateWithLifecycle()
     var clockMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val context = LocalContext.current
-    val latestDoctorIssues by rememberUpdatedState(doctorIssues)
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -235,6 +234,8 @@ fun CompactTsetmcStatusBar(
                 "تقویم معاملاتی به‌روز نیست", "آخرین بررسی موفق: ${timeText(calendarState.lastUpdatedMs.takeIf { it > 0L })}."))
         }
     }
+    val latestDoctorIssues by rememberUpdatedState(doctorIssues)
+
     LaunchedEffect(doctorIssues) {
         withContext(Dispatchers.IO) {
             DiagnosticEventStore.initialize(context)

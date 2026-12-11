@@ -133,8 +133,8 @@ interface ArchiveDao {
            OR d.first_data_at_ms <= 0
            OR d.last_data_at_ms < d.first_data_at_ms
            OR d.block_format_version != 1
-           OR d.first_data_at_ms != (SELECT MIN(r.timestamp_ms) FROM archive_observation_receipts AS r WHERE r.day_key = d.day_key)
-           OR d.last_data_at_ms != (SELECT MAX(r.timestamp_ms) FROM archive_observation_receipts AS r WHERE r.day_key = d.day_key)
+           OR d.first_data_at_ms IS NOT (SELECT MIN(r.timestamp_ms) FROM archive_observation_receipts AS r WHERE r.day_key = d.day_key)
+           OR d.last_data_at_ms IS NOT (SELECT MAX(r.timestamp_ms) FROM archive_observation_receipts AS r WHERE r.day_key = d.day_key)
            OR NOT EXISTS (
                SELECT 1 FROM archive_engine_minutes AS m
                WHERE m.day_key = d.day_key
@@ -207,7 +207,8 @@ interface ArchiveDao {
         ) AS r
         ON r.day_key = m.day_key AND r.ins_code = m.ins_code
            AND r.engine_type = m.engine_type AND r.minute_index = m.minute_index
-        WHERE m.buy_count != COALESCE(r.buy_count, 0)
+        WHERE r.day_key IS NULL
+           OR m.buy_count != COALESCE(r.buy_count, 0)
            OR m.sell_count != COALESCE(r.sell_count, 0)
            OR m.buy_max_score != MAX(0, COALESCE(r.buy_max_score, 0))
            OR m.sell_max_abs_score != MAX(0, COALESCE(r.sell_max_abs_score, 0))
@@ -220,6 +221,24 @@ interface ArchiveDao {
            OR m.last_price_at_ms IS NOT r.last_price_at_ms
            OR m.min_price IS NOT r.min_price
            OR m.max_price IS NOT r.max_price
+           OR (m.price_count > 0 AND NOT EXISTS (
+               SELECT 1 FROM archive_observation_receipts AS first_receipt
+               WHERE first_receipt.day_key = m.day_key
+                 AND first_receipt.ins_code = m.ins_code
+                 AND first_receipt.engine_type = m.engine_type
+                 AND first_receipt.minute_index = m.minute_index
+                 AND first_receipt.timestamp_ms = m.first_price_at_ms
+                 AND first_receipt.price = m.first_price
+           ))
+           OR (m.price_count > 0 AND NOT EXISTS (
+               SELECT 1 FROM archive_observation_receipts AS last_receipt
+               WHERE last_receipt.day_key = m.day_key
+                 AND last_receipt.ins_code = m.ins_code
+                 AND last_receipt.engine_type = m.engine_type
+                 AND last_receipt.minute_index = m.minute_index
+                 AND last_receipt.timestamp_ms = m.last_price_at_ms
+                 AND last_receipt.price = m.last_price
+           ))
     """)
     suspend fun countInconsistentArchiveMinuteAggregates(): Long
 

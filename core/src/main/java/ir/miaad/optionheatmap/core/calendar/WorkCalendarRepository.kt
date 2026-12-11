@@ -77,15 +77,17 @@ object WorkCalendarRepository {
                 isVersionOlder(prefs.getString(VERSION_KEY, null), bundledCalendar.third))
         ) {
             // Replace an older persisted holiday list with the newer bundled calendar,
-            // even when the device is offline. Manual overrides remain untouched.
+            // even when the device is offline. Manual overrides and the last successful
+            // internet-check timestamp remain untouched.
             val seeded = officialByYear.toMutableMap().apply {
                 put(bundledCalendar.first, bundledCalendar.second)
             }
-            saveOfficial(seeded, bundledCalendar.third, 0L)
+            val lastSuccessfulCheck = prefs.getLong(UPDATED_KEY, 0L)
+            saveOfficial(seeded, bundledCalendar.third, lastSuccessfulCheck)
             mutableState.value = mutableState.value.copy(
                 officialHolidays = seeded.values.flatten().toSet(),
                 version = bundledCalendar.third,
-                lastUpdatedMs = 0L,
+                lastUpdatedMs = lastSuccessfulCheck,
                 message = "تقویم جدید ۱۴۰۵ از حافظه داخلی بارگذاری شد"
             )
         }

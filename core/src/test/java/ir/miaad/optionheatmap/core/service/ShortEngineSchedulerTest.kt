@@ -242,4 +242,23 @@ class ShortEngineSchedulerTest {
         scheduler.stop()
         scope.cancel()
     }
+
+    @Test
+    fun calendarRefreshDelaySubtractsTheTimeSpentChecking() {
+        assertEquals(
+            CALENDAR_REFRESH_INTERVAL_MS - 5_000L,
+            calendarRefreshDelayMs(5_000L)
+        )
+    }
+
+    @Test
+    fun calendarRefreshStartsImmediatelyWhenCheckTakesAtLeastTwentyFourHours() {
+        assertEquals(0L, calendarRefreshDelayMs(CALENDAR_REFRESH_INTERVAL_MS))
+        assertEquals(0L, calendarRefreshDelayMs(CALENDAR_REFRESH_INTERVAL_MS + 1L))
+    }
+
+    @Test
+    fun calendarRefreshWaitsAFullDayWhenCheckFinishesImmediately() {
+        assertEquals(CALENDAR_REFRESH_INTERVAL_MS, calendarRefreshDelayMs(0L))
+    }
 }

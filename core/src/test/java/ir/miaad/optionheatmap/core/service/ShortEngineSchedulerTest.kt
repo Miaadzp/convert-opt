@@ -252,7 +252,7 @@ class ShortEngineSchedulerTest {
     }
 
     @Test
-    fun calendarRefreshStartsImmediatelyWhenCheckTakesAtLeastTwentyFourHours() {
+    fun calendarRefreshDoesNotAddDelayWhenCheckTakesAtLeastTwentyFourHours() {
         assertEquals(0L, calendarRefreshDelayMs(CALENDAR_REFRESH_INTERVAL_MS))
         assertEquals(0L, calendarRefreshDelayMs(CALENDAR_REFRESH_INTERVAL_MS + 1L))
     }

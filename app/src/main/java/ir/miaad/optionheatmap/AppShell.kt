@@ -131,7 +131,7 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
         MaterialTheme(colorScheme = darkColorScheme(background = MonitorColors.Dark, surface = MonitorColors.Dark)) {
             Surface(Modifier.fillMaxSize(), color = MonitorColors.Dark, contentColor = MonitorColors.TextMain) {
                 Column(Modifier.fillMaxSize().systemBarsPadding()) {
-                    CompactTsetmcStatusBar(snapshots = snapshots)
+                    CompactTsetmcStatusBar(snapshots = snapshots, settings = settings, watchlist = watchlist)
                     Box(Modifier.weight(1f)) {
                         when {
                             calendarOpen -> CalendarScreen(onBack = { calendarOpen = false })

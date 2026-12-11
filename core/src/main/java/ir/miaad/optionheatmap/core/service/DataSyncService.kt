@@ -1,5 +1,10 @@
 package ir.miaad.optionheatmap.core.service
 
+internal const val CALENDAR_REFRESH_INTERVAL_MS = 24L * 60L * 60L * 1_000L
+
+internal fun calendarRefreshDelayMs(checkDurationMs: Long): Long =
+    (CALENDAR_REFRESH_INTERVAL_MS - checkDurationMs).coerceAtLeast(0L)
+
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -86,7 +91,6 @@ class DataSyncService : Service() {
         private const val EXTRA_FORCE_DISABLE = "force_disable_monitoring"
         private const val EXTRA_COMMAND_REVISION = "monitoring_command_revision"
         private const val POLL_INTERVAL_MS = 10_000L
-        private const val CALENDAR_REFRESH_INTERVAL_MS = 24L * 60L * 60L * 1_000L
         private val lifecycleLock = Any()
         private var startRequestPending = false
         private var serviceInstanceActive = false
@@ -163,6 +167,7 @@ class DataSyncService : Service() {
         SettingsRepository.initialize(this)
         WatchlistRepository.initialize(this)
         WorkCalendarRepository.initialize(this)
+        startCalendarRefresh()
         MonitorDataStore.initialize(this)
         AlertCenter.initialize(this)
         createNotificationChannel()
@@ -256,22 +261,27 @@ class DataSyncService : Service() {
         return START_STICKY
     }
 
-    private fun startPolling() {
-        DiagnosticLog.i("OH-DataSync", "SERVICE_POLLING_STARTED")
-        if (calendarRefreshJob?.isActive != true) {
-            calendarRefreshJob = serviceScope.launch {
-                while (isActive) {
-                    try {
-                        WorkCalendarRepository.updateFromInternet()
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        DiagnosticLog.e("OH-DataSync", "CALENDAR_REFRESH_FAILED", error)
-                    }
-                    delay(CALENDAR_REFRESH_INTERVAL_MS)
+    private fun startCalendarRefresh() {
+        if (calendarRefreshJob?.isActive == true) return
+        calendarRefreshJob = serviceScope.launch {
+            while (isActive) {
+                val checkStartedAt = SystemClock.elapsedRealtime()
+                try {
+                    WorkCalendarRepository.updateFromInternet()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    DiagnosticLog.e("OH-DataSync", "CALENDAR_REFRESH_FAILED", error)
                 }
+                val checkDuration = SystemClock.elapsedRealtime() - checkStartedAt
+                delay(calendarRefreshDelayMs(checkDuration))
             }
         }
+    }
+
+    private fun startPolling() {
+        DiagnosticLog.i("OH-DataSync", "SERVICE_POLLING_STARTED")
+        startCalendarRefresh()
         shortEngineScheduler.start(serviceScope)
         if (archiveOutboxDrainJob?.isActive != true) {
             archiveOutboxDrainJob = archiveOutboxDrainWorker.start(serviceScope)

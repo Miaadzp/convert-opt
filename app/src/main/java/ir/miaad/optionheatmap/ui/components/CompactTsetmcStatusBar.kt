@@ -67,11 +67,21 @@ fun CompactTsetmcStatusBar(
     val smartMid by ShortEngineRegistry.smartMoneyMid.results.collectAsStateWithLifecycle()
     var clockMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val context = LocalContext.current
+    val latestDoctorIssues by rememberUpdatedState(doctorIssues)
 
     LaunchedEffect(Unit) {
         while (true) {
             delay(1_000L)
             clockMs = System.currentTimeMillis()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000L)
+            withContext(Dispatchers.IO) {
+                DiagnosticEventStore.updateActiveIssues(latestDoctorIssues)
+            }
         }
     }
 

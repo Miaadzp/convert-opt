@@ -53,7 +53,9 @@ object DiagnosticEventStore {
                 events[event.id] = event.copy(resolvedAtMs = now)
             }
         }
-        writeLocked(target, events.values.toList())
+        val cutoff = now - RETENTION_MS
+        val retained = events.values.filter { maxOf(it.lastSeenAtMs, it.resolvedAtMs ?: 0L) >= cutoff }
+        writeLocked(target, retained)
     }
 
     fun report(issue: DiagnosticIssue) = synchronized(lock) {
@@ -96,8 +98,9 @@ object DiagnosticEventStore {
     private fun pruneLocked(now: Long) {
         val target = file ?: return
         val cutoff = now - RETENTION_MS
-        // Active issues remain until resolved; resolved history expires seven days after resolution.
-        writeLocked(target, readLocked(target).filter { it.resolvedAtMs == null || it.resolvedAtMs >= cutoff })
+        writeLocked(target, readLocked(target).filter {
+            maxOf(it.lastSeenAtMs, it.resolvedAtMs ?: 0L) >= cutoff
+        })
     }
 
     private fun readLocked(target: File): List<DiagnosticEvent> {

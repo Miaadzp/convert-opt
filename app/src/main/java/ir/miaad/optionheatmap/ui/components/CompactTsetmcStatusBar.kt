@@ -75,15 +75,6 @@ fun CompactTsetmcStatusBar(
         }
     }
 
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(60_000L)
-            withContext(Dispatchers.IO) {
-                DiagnosticEventStore.updateActiveIssues(latestDoctorIssues)
-            }
-        }
-    }
-
     val tehranNow = Instant.ofEpochMilli(clockMs).atZone(ZoneId.of("Asia/Tehran"))
     val tradingDate = WorkCalendarRepository.jalaliDateAt(clockMs)
     val marketOpen = WorkCalendarRepository.isMarketWindowOpen(tehranNow)
@@ -235,6 +226,15 @@ fun CompactTsetmcStatusBar(
         }
     }
     val latestDoctorIssues by rememberUpdatedState(doctorIssues)
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000L)
+            withContext(Dispatchers.IO) {
+                DiagnosticEventStore.updateActiveIssues(latestDoctorIssues)
+            }
+        }
+    }
 
     LaunchedEffect(doctorIssues) {
         withContext(Dispatchers.IO) {

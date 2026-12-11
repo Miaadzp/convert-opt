@@ -30,6 +30,7 @@ object DiagnosticLog {
             }
             val firstInitialization = directory?.absolutePath != target.absolutePath
             directory = target
+            DiagnosticEventStore.initialize(context.applicationContext)
             if (firstInitialization) {
                 migrateLegacyLogsLocked(target, System.currentTimeMillis())
                 pruneExpiredLocked(target, System.currentTimeMillis())
@@ -53,6 +54,15 @@ object DiagnosticLog {
         Log.e(tag, message, error)
         val detail = if (error == null) message else "$message\n${Log.getStackTraceString(error)}"
         append("ERROR", tag, detail)
+        DiagnosticEventStore.recordOccurrence(
+            DiagnosticIssue(
+                id = "log.error",
+                component = tag,
+                severity = DiagnosticSeverity.ERROR,
+                title = message.take(180),
+                detail = detail.take(4_000)
+            )
+        )
     }
 
     fun stackTrace(error: Throwable): String = Log.getStackTraceString(error)

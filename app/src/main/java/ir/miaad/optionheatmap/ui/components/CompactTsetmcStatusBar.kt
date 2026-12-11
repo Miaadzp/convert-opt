@@ -18,6 +18,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ir.miaad.optionheatmap.core.calendar.WorkCalendarRepository
+import ir.miaad.optionheatmap.core.diagnostics.DiagnosticEventStore
+import ir.miaad.optionheatmap.core.diagnostics.DiagnosticIssue
+import ir.miaad.optionheatmap.core.diagnostics.DiagnosticSeverity
+import androidx.compose.ui.platform.LocalContext
 import ir.miaad.optionheatmap.core.data.WatchlistItem
 import ir.miaad.optionheatmap.core.monitor.*
 import ir.miaad.optionheatmap.core.network.ApiTrafficStats
@@ -48,7 +52,8 @@ private fun timeText(value: Long?): String = value?.takeIf { it > 0L }?.let {
 fun CompactTsetmcStatusBar(
     snapshots: List<MonitorSymbolSnapshot>,
     settings: AppSettings,
-    watchlist: List<WatchlistItem>
+    watchlist: List<WatchlistItem>,
+    onOpenDoctor: (List<DiagnosticIssue>) -> Unit
 ) {
     val connection by ConnectionRecoveryController.status.collectAsStateWithLifecycle()
     val calendarState by WorkCalendarRepository.state.collectAsStateWithLifecycle()
@@ -58,7 +63,7 @@ fun CompactTsetmcStatusBar(
     val flowMid by ShortEngineRegistry.flowMid.results.collectAsStateWithLifecycle()
     val smartMid by ShortEngineRegistry.smartMoneyMid.results.collectAsStateWithLifecycle()
     var clockMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    var detailsOpen by remember { mutableStateOf(false) }
+    val context = LocalContext.current
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -148,6 +153,80 @@ fun CompactTsetmcStatusBar(
         "پول هوشمند میانی" to smartMid.values.maxOfOrNull { it.timestampMs }
     )
 
+    val doctorIssues = buildList {
+        if (!settings.monitoringRequested) {
+            add(DiagnosticIssue("monitoring.off", "رصد", DiagnosticSeverity.INFO, "رصد خاموش است", "درخواست رصد غیرفعال شده است."))
+        } else {
+            if (!serviceActive) add(DiagnosticIssue("service.inactive", "سرویس دریافت", DiagnosticSeverity.ERROR,
+                "سرویس دریافت داده فعال نیست", "رصد درخواست شده، اما سرویس دریافت داده در حال اجرا نیست."))
+            when (connection.phase) {
+                ConnectionRecoveryPhase.DEVICE_OFFLINE -> add(DiagnosticIssue("connection.offline", "اتصال", DiagnosticSeverity.ERROR,
+                    "اینترنت دستگاه قطع است", "اتصال شبکه معتبر در دستگاه شناسایی نشده است."))
+                ConnectionRecoveryPhase.RETRYING -> add(DiagnosticIssue("connection.retrying", "اتصال به TSETMC", DiagnosticSeverity.ERROR,
+                    "ارتباط با TSETMC برقرار نیست", "سامانه در حال تلاش مجدد است؛ تلاش بعدی: ${timeText(connection.nextAttemptAtMs.takeIf { it > 0L })}."))
+                ConnectionRecoveryPhase.STARTING -> add(DiagnosticIssue("connection.starting", "اتصال به TSETMC", DiagnosticSeverity.WARNING,
+                    "اتصال در حال راه‌اندازی است", "کنترل‌کننده اتصال هنوز بررسی اولیه را کامل نکرده است."))
+                ConnectionRecoveryPhase.VERIFYING -> add(DiagnosticIssue("connection.verifying", "اتصال به TSETMC", DiagnosticSeverity.WARNING,
+                    "دسترسی به TSETMC در حال تأیید است", "پاسخ سرور هنوز برای تأیید دسترسی کافی نیست."))
+                ConnectionRecoveryPhase.STOPPED -> if (serviceActive) add(DiagnosticIssue("connection.controller_stopped", "کنترل‌کننده اتصال", DiagnosticSeverity.ERROR,
+                    "کنترل‌کننده اتصال متوقف است", "سرویس رصد فعال است، اما کنترل‌کننده اتصال در وضعیت توقف قرار دارد."))
+                else -> Unit
+            }
+            enabledCodes.forEach { code ->
+                val symbol = watchlist.firstOrNull { it.insCode == code }?.symbol ?: code
+                val snapshot = activeSnapshots.firstOrNull { it.insCode == code }
+                if (snapshot == null && marketOpen) {
+                    add(DiagnosticIssue("symbol.snapshot.$code", "دریافت نماد", DiagnosticSeverity.WARNING,
+                        "داده‌ای برای $symbol دریافت نشده است", "نماد در فهرست رصد فعال است، اما هنوز تصویر داده‌ای برای آن ثبت نشده است."))
+                } else if (snapshot != null) {
+                    listOf("اطلاعات نماد" to ("info" to snapshot.infoHealth), "قیمت" to ("price" to snapshot.priceHealth),
+                        "دفتر سفارش" to ("best" to snapshot.bestHealth)).forEach { (label, pair) ->
+                        val health = pair.second
+                        if (health.status == DataFreshness.ERROR) {
+                            add(DiagnosticIssue("data.$code.${pair.first}", "دریافت داده", DiagnosticSeverity.ERROR,
+                                "دریافت $label برای $symbol ناموفق است", health.message ?: "منبع داده خطا گزارش کرده است."))
+                        } else if (marketOpen && (health.lastSuccessMs?.let { clockMs - it > ENDPOINT_REFRESH_INTERVAL_MS * HEALTH_GRACE_MULTIPLIER } ?: true)) {
+                            add(DiagnosticIssue("data.$code.${pair.first}", "دریافت داده", DiagnosticSeverity.WARNING,
+                                "دریافت $label برای $symbol عقب افتاده است", "آخرین دریافت موفق: ${timeText(health.lastSuccessMs)}."))
+                        }
+                    }
+                }
+            }
+            fun staleCodes(results: Map<String, out Any>, intervalSeconds: Int): List<String> =
+                enabledCodes.filter { code ->
+                    val timestamp = when (val result = results[code]) {
+                        is FlowEngineResult -> result.timestampMs
+                        is SmartMoneyEngineResult -> result.timestampMs
+                        is FlowMidResult -> result.timestampMs
+                        is SmartMoneyMidResult -> result.timestampMs
+                        else -> 0L
+                    }
+                    timestamp <= 0L || clockMs - timestamp > intervalSeconds * 1_000L * HEALTH_GRACE_MULTIPLIER
+                }
+            if (marketOpen) {
+                listOf(
+                    Triple("engine.flow.short", "موتور جریان سفارش کوتاه", flowShort),
+                    Triple("engine.smart.short", "موتور پول هوشمند کوتاه", smartShort),
+                    Triple("engine.flow.mid", "موتور جریان سفارش میانی", flowMid),
+                    Triple("engine.smart.mid", "موتور پول هوشمند میانی", smartMid)
+                ).forEachIndexed { index, entry ->
+                    val interval = if (index == 0 || index == 2) settings.flowRefreshSeconds else settings.smartRefreshSeconds
+                    staleCodes(entry.third, interval).forEach { code ->
+                        val symbol = watchlist.firstOrNull { it.insCode == code }?.symbol ?: code
+                        add(DiagnosticIssue("${entry.first}.$code", "موتورهای تحلیل", DiagnosticSeverity.WARNING,
+                            "${entry.second} برای $symbol خروجی به‌روز ندارد", "بازه تنظیم‌شده: $interval ثانیه."))
+                    }
+                }
+            }
+            if (calendarDelayed) add(DiagnosticIssue("calendar.stale", "تقویم معاملاتی", DiagnosticSeverity.WARNING,
+                "تقویم معاملاتی به‌روز نیست", "آخرین بررسی موفق: ${timeText(calendarState.lastUpdatedMs.takeIf { it > 0L })}."))
+        }
+    }
+    LaunchedEffect(doctorIssues) {
+        DiagnosticEventStore.initialize(context)
+        DiagnosticEventStore.updateActiveIssues(doctorIssues)
+    }
+
     Row(
         modifier = Modifier.fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 2.dp)
@@ -166,7 +245,7 @@ fun CompactTsetmcStatusBar(
         }
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(clockMs)), color = Color(0xFF8CC8FF), fontSize = 11.sp)
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { detailsOpen = true }) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { onOpenDoctor(doctorIssues) }) {
                 Box(Modifier.size(8.dp).background(healthColor, CircleShape))
                 Spacer(Modifier.width(5.dp))
                 Text("status", color = Color.White, fontSize = 9.sp)
@@ -180,86 +259,6 @@ fun CompactTsetmcStatusBar(
             textAlign = androidx.compose.ui.text.style.TextAlign.Start
         )
     }
-
-    if (detailsOpen) {
-        AlertDialog(
-            onDismissRequest = { detailsOpen = false },
-            title = { Text("وضعیت نرم‌افزار") },
-            text = {
-                Column(
-                    modifier = Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text("وضعیت: " + when (level) {
-                        HealthLevel.GOOD -> "سالم"
-                        HealthLevel.DELAYED -> "با تأخیر"
-                        HealthLevel.BROKEN -> "اختلال"
-                        HealthLevel.STOPPED -> "رصد خاموش"
-                    })
-                    Text("اتصال: $connectionLabel")
-                    Text("بازار: $marketLabel")
-                    Text("سرویس دریافت: " + if (serviceActive) "فعال" else "غیرفعال")
-                    Text("تقویم: " + if (calendarDelayed) "نیازمند به‌روزرسانی" else "به‌روز")
-                    Text("آخرین بررسی موفق تقویم: ${timeText(calendarState.lastUpdatedMs.takeIf { it > 0L })}")
-                    val healthReasons = buildList {
-                        if (settings.monitoringRequested && !serviceActive) add("قرمز: سرویس دریافت داده فعال نیست")
-                        if (connection.phase == ConnectionRecoveryPhase.DEVICE_OFFLINE) add("قرمز: اینترنت دستگاه قطع است")
-                        if (connection.phase == ConnectionRecoveryPhase.RETRYING) add("قرمز: ارتباط با TSETMC برقرار نیست و تلاش مجدد در جریان است")
-                        if (connection.phase == ConnectionRecoveryPhase.STARTING) add("زرد: اتصال به TSETMC هنوز در حال بررسی است")
-                        if (connection.phase == ConnectionRecoveryPhase.VERIFYING) add("زرد: دسترسی به TSETMC در حال تأیید است")
-                        activeSnapshots.forEach { snapshot ->
-                            listOf(
-                                "اطلاعات نماد" to snapshot.infoHealth,
-                                "قیمت" to snapshot.priceHealth,
-                                "دفتر سفارش" to snapshot.bestHealth
-                            ).forEach { (label, health) ->
-                                if (health.status == DataFreshness.ERROR) {
-                                    add("قرمز: دریافت $label برای ${snapshot.symbol} ناموفق بود؛ ${health.message ?: "خطای نامشخص"}")
-                                } else if (marketOpen && (health.lastSuccessMs?.let { clockMs - it > ENDPOINT_REFRESH_INTERVAL_MS * HEALTH_GRACE_MULTIPLIER } ?: true)) {
-                                    add("زرد: دریافت $label برای ${snapshot.symbol} بیش از موعد به‌روزرسانی عقب افتاده است")
-                                }
-                            }
-                        }
-                        fun staleCodes(results: Map<String, out Any>, intervalSeconds: Int): List<String> =
-                            enabledCodes.filter { code ->
-                                val timestamp = when (val result = results[code]) {
-                                    is FlowEngineResult -> result.timestampMs
-                                    is SmartMoneyEngineResult -> result.timestampMs
-                                    is FlowMidResult -> result.timestampMs
-                                    is SmartMoneyMidResult -> result.timestampMs
-                                    else -> 0L
-                                }
-                                timestamp <= 0L || clockMs - timestamp > intervalSeconds * 1_000L * HEALTH_GRACE_MULTIPLIER
-                            }.map { code -> watchlist.firstOrNull { it.insCode == code }?.symbol ?: code }
-                        if (marketOpen) {
-                            staleCodes(flowShort, settings.flowRefreshSeconds).forEach { add("زرد: موتور جریان سفارش کوتاه برای $it دیرکرد دارد") }
-                            staleCodes(smartShort, settings.smartRefreshSeconds).forEach { add("زرد: موتور پول هوشمند کوتاه برای $it دیرکرد دارد") }
-                            staleCodes(flowMid, settings.flowRefreshSeconds).forEach { add("زرد: موتور جریان سفارش میانی برای $it دیرکرد دارد") }
-                            staleCodes(smartMid, settings.smartRefreshSeconds).forEach { add("زرد: موتور پول هوشمند میانی برای $it دیرکرد دارد") }
-                        }
-                        if (calendarDelayed) add("زرد: تقویم معاملاتی به‌روز نشده یا آخرین بررسی موفق آن بیش از ۲۴ ساعت قبل بوده است")
-                        if (isEmpty() && level == HealthLevel.DELAYED) add("زرد: وضعیت اتصال یا یکی از اجزای رصد هنوز به حالت پایدار نرسیده است")
-                        if (isEmpty() && level == HealthLevel.BROKEN) add("قرمز: یکی از اجزای اصلی برنامه دچار اختلال شده است")
-                    }
-                    if (healthReasons.isNotEmpty()) {
-                        Spacer(Modifier.height(4.dp))
-                        Text("دلایل تغییر رنگ نشانگر:")
-                        healthReasons.forEach { Text("• $it") }
-                    }
-                    Text("آخرین معامله: ${timeText(lastTrade)}")
-                    Text("آخرین دریافت موفق اطلاعات نماد: ${timeText(activeSnapshots.mapNotNull { it.infoHealth.lastSuccessMs }.maxOrNull())}")
-                    Text("آخرین دریافت موفق قیمت: ${timeText(activeSnapshots.mapNotNull { it.priceHealth.lastSuccessMs }.maxOrNull())}")
-                    Text("آخرین دریافت موفق دفتر سفارش: ${timeText(activeSnapshots.mapNotNull { it.bestHealth.lastSuccessMs }.maxOrNull())}")
-                    Text("آخرین دریافت موفق جست‌وجو: ${timeText(activeSnapshots.mapNotNull { it.searchHealth.lastSuccessMs }.maxOrNull())}")
-                    Text("آخرین تحلیل رصد صف: ${timeText(lastCompleteAnalysis)}")
-                    engineTimes.forEach { (name, timestamp) -> Text("آخرین خروجی $name: ${timeText(timestamp)}") }
-                    Text("تلاش بعدی اتصال: ${timeText(connection.nextAttemptAtMs.takeIf { it > 0L })}")
-                }
-            },
-            confirmButton = { TextButton(onClick = { detailsOpen = false }) { Text("بستن") } }
-        )
-    }
-}
 
 /*
  * توسعه‌دهندگان و عامل‌های هوش مصنوعی آینده:

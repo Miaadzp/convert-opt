@@ -1,0 +1,135 @@
+package ir.miaad.optionheatmap.core.diagnostics
+
+import android.content.Context
+import android.util.Log
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+enum class DiagnosticSeverity { INFO, WARNING, ERROR }
+data class DiagnosticIssue(val id: String, val component: String, val severity: DiagnosticSeverity, val title: String, val detail: String)
+data class DiagnosticEvent(
+    val id: String, val component: String, val severity: DiagnosticSeverity,
+    val title: String, val detail: String, val startedAtMs: Long,
+    val lastSeenAtMs: Long, val resolvedAtMs: Long?
+)
+
+object DiagnosticEventStore {
+    private const val FILE_NAME = "structured-events.json"
+    private const val RETENTION_MS = 7L * 24L * 60L * 60L * 1_000L
+    private val lock = Any()
+    @Volatile private var file: File? = null
+
+    fun initialize(context: Context) = synchronized(lock) {
+        val directory = File(context.applicationContext.filesDir, "diagnostics")
+        if (!directory.exists()) directory.mkdirs()
+        file = File(directory, FILE_NAME)
+        pruneLocked(System.currentTimeMillis())
+    }
+
+    fun updateActiveIssues(issues: List<DiagnosticIssue>) = synchronized(lock) {
+        val target = file ?: return@synchronized
+        val now = System.currentTimeMillis()
+        val events = readLocked(target).associateBy { it.id }.toMutableMap()
+        val activeIds = issues.map { it.id }.toSet()
+        issues.forEach { issue ->
+            val old = events[issue.id]
+            events[issue.id] = DiagnosticEvent(
+                issue.id, issue.component, issue.severity, issue.title, issue.detail,
+                old?.startedAtMs ?: now, now, null
+            )
+        }
+        events.values.toList().forEach { event ->
+            if (event.resolvedAtMs == null && !event.id.startsWith("archive.") && event.id !in activeIds) events[event.id] = event.copy(resolvedAtMs = now)
+        }
+        writeLocked(target, events.values.toList())
+    }
+
+    fun report(issue: DiagnosticIssue) = synchronized(lock) {
+        val target = file ?: return@synchronized
+        val now = System.currentTimeMillis()
+        val events = readLocked(target).associateBy { it.id }.toMutableMap()
+        val old = events[issue.id]
+        events[issue.id] = DiagnosticEvent(
+            issue.id, issue.component, issue.severity, issue.title, issue.detail,
+            old?.startedAtMs ?: now, now, null
+        )
+        writeLocked(target, events.values.toList())
+    }
+
+    fun recordOccurrence(issue: DiagnosticIssue) = synchronized(lock) {
+        val target = file ?: return@synchronized
+        val now = System.currentTimeMillis()
+        val events = readLocked(target).toMutableList()
+        events += DiagnosticEvent(
+            "${issue.id}.${java.util.UUID.randomUUID()}", issue.component, issue.severity,
+            issue.title, issue.detail, now, now, now
+        )
+        writeLocked(target, events)
+    }
+
+    fun resolve(id: String) = synchronized(lock) {
+        val target = file ?: return@synchronized
+        val now = System.currentTimeMillis()
+        writeLocked(target, readLocked(target).map {
+            if (it.id == id && it.resolvedAtMs == null) it.copy(resolvedAtMs = now) else it
+        })
+    }
+
+    fun snapshot(): List<DiagnosticEvent> = synchronized(lock) {
+        val target = file ?: return@synchronized emptyList()
+        pruneLocked(System.currentTimeMillis())
+        readLocked(target).sortedByDescending { it.startedAtMs }
+    }
+
+    private fun pruneLocked(now: Long) {
+        val target = file ?: return
+        val cutoff = now - RETENTION_MS
+        writeLocked(target, readLocked(target).filter { it.resolvedAtMs == null || it.resolvedAtMs >= cutoff })
+    }
+
+    private fun readLocked(target: File): List<DiagnosticEvent> {
+        if (!target.isFile) return emptyList()
+        return runCatching {
+            val array = JSONArray(target.readText(Charsets.UTF_8))
+            (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                val severity = runCatching { DiagnosticSeverity.valueOf(item.optString("severity")) }
+                    .getOrDefault(DiagnosticSeverity.WARNING)
+                DiagnosticEvent(
+                    item.optString("id"), item.optString("component"), severity,
+                    item.optString("title"), item.optString("detail"),
+                    item.optLong("startedAtMs"), item.optLong("lastSeenAtMs"),
+                    if (item.isNull("resolvedAtMs")) null else item.optLong("resolvedAtMs")
+                )
+            }
+        }.getOrElse {
+            Log.e("OH-DiagnosticStore", "Could not read structured diagnostic history", it)
+            emptyList()
+        }
+    }
+
+    private fun writeLocked(target: File, events: List<DiagnosticEvent>) {
+        runCatching {
+            val array = JSONArray()
+            events.forEach { event ->
+                array.put(JSONObject().apply {
+                    put("id", event.id)
+                    put("component", event.component)
+                    put("severity", event.severity.name)
+                    put("title", event.title)
+                    put("detail", event.detail)
+                    put("startedAtMs", event.startedAtMs)
+                    put("lastSeenAtMs", event.lastSeenAtMs)
+                    put("resolvedAtMs", event.resolvedAtMs ?: JSONObject.NULL)
+                })
+            }
+            val temp = File(target.parentFile, "$FILE_NAME.tmp")
+            temp.writeText(array.toString(), Charsets.UTF_8)
+            if (!temp.renameTo(target)) {
+                target.writeText(array.toString(), Charsets.UTF_8)
+                temp.delete()
+            }
+        }.onFailure { Log.e("OH-DiagnosticStore", "Could not persist structured history", it) }
+    }
+}

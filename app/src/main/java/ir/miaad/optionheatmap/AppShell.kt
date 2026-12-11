@@ -5,6 +5,8 @@ import android.provider.Settings
 import ir.miaad.optionheatmap.core.alerts.AlertCenter
 import ir.miaad.optionheatmap.core.data.WatchlistRepository
 import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
+import ir.miaad.optionheatmap.core.diagnostics.DiagnosticIssue
+import ir.miaad.optionheatmap.core.diagnostics.DiagnosticEventStore
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -82,6 +84,8 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
     var calendarOpen by remember { mutableStateOf(false) }
     var historyOpen by remember { mutableStateOf(false) }
     var watchlistOpen by remember { mutableStateOf(false) }
+    var doctorOpen by remember { mutableStateOf(false) }
+    var doctorIssues by remember { mutableStateOf(emptyList<DiagnosticIssue>()) }
     var selectedSymbol by remember { mutableStateOf<MonitorRow?>(null) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -107,6 +111,10 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
     val notificationStatus = remember(context, appResumed) { AlertNotificationManager.status(context) }
     val rows = remember(snapshots) { snapshots.map { it.toMonitorRow() } }
 
+    LaunchedEffect(Unit) {
+        DiagnosticEventStore.initialize(context)
+    }
+
     LaunchedEffect(appResumed) {
         DiagnosticLog.i(DIAG_TAG, "APP_LIFECYCLE resumed=$appResumed")
     }
@@ -131,9 +139,10 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
         MaterialTheme(colorScheme = darkColorScheme(background = MonitorColors.Dark, surface = MonitorColors.Dark)) {
             Surface(Modifier.fillMaxSize(), color = MonitorColors.Dark, contentColor = MonitorColors.TextMain) {
                 Column(Modifier.fillMaxSize().systemBarsPadding()) {
-                    CompactTsetmcStatusBar(snapshots = snapshots, settings = settings, watchlist = watchlist)
+                    CompactTsetmcStatusBar(snapshots = snapshots, settings = settings, watchlist = watchlist, onOpenDoctor = { issues -> doctorIssues = issues; doctorOpen = true })
                     Box(Modifier.weight(1f)) {
                         when {
+                            doctorOpen -> DoctorScreen(currentIssues = doctorIssues, onBack = { doctorOpen = false })
                             calendarOpen -> CalendarScreen(onBack = { calendarOpen = false })
                             settingsOpen -> SettingsScreen(
                                 settings = settings,
@@ -178,7 +187,7 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
                                 alerts = alerts,
                                 alertFontSp = settings.alertFontSp,
                                 animationDurationMs = settings.alertAnimationDurationMs,
-                                timerActive = appResumed && !settingsOpen && !historyOpen,
+                                timerActive = appResumed && !settingsOpen && !historyOpen && !doctorOpen,
                                 onClearAllAlerts = { AlertCenter.clearAll() },
                                 onSettingsClick = {
                                     DiagnosticLog.i(DIAG_TAG, "UI_OPEN section=settings")
@@ -238,7 +247,7 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
                             confirmButton = { TextButton(onClick = { selectedSymbol = null }) { Text("بستن") } }
                         )
                     }
-                    if (!calendarOpen) TabBar(selected = tab, onSelect = {
+                    if (!calendarOpen && !doctorOpen) TabBar(selected = tab, onSelect = {
                         DiagnosticLog.i(DIAG_TAG, "UI_TAB_SELECTED index=$it title=${TAB_TITLES.getOrNull(it) ?: "unknown"}")
                         tab = it
                     })

@@ -20,6 +20,7 @@ import ir.miaad.optionheatmap.core.archive.ArchiveOutboxDrainWorker
 import ir.miaad.optionheatmap.core.archive.ArchiveOutboxQueues
 import ir.miaad.optionheatmap.core.archive.ArchiveStorage
 import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
+import ir.miaad.optionheatmap.core.diagnostics.DiagnosticEventStore
 import ir.miaad.optionheatmap.core.calendar.WorkCalendarRepository
 import ir.miaad.optionheatmap.core.monitor.MonitorDataStore
 import ir.miaad.optionheatmap.core.network.ConnectionRecoveryController
@@ -158,6 +159,7 @@ class DataSyncService : Service() {
     override fun onCreate() {
         super.onCreate()
         DiagnosticLog.initialize(this)
+        DiagnosticEventStore.initialize(this)
         DiagnosticLog.i("OH-DataSync", "SERVICE_CREATED")
         synchronized(lifecycleLock) {
             serviceInstanceActive = true

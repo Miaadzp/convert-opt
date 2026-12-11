@@ -20,10 +20,15 @@ import ir.miaad.optionheatmap.core.service.DataSyncService
 import ir.miaad.optionheatmap.core.monitor.MonitorDataStore
 import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
+
+    private val appInitialization = CompletableDeferred<Unit>()
 
     private val requestPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -47,29 +52,39 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        DiagnosticLog.initialize(this)
-        DiagnosticLog.i(TAG, "APP_CREATED sdk=${Build.VERSION.SDK_INT} packageVersion=1.0")
-        SettingsRepository.initialize(this)
-        WorkCalendarRepository.initialize(this)
-        WatchlistRepository.initialize(this)
-        MonitorDataStore.initialize(this)
-        SymbolAlertSettingsRepository.initialize(this)
-        AlertCenter.initialize(this)
-
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
-            != PackageManager.PERMISSION_GRANTED
-        ) {
-            requestPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
+        DiagnosticLog.initialize(this)
+        DiagnosticLog.i(TAG, "APP_CREATED sdk=${Build.VERSION.SDK_INT} packageVersion=1.0")
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    SettingsRepository.initialize(this@MainActivity)
+                    WorkCalendarRepository.initialize(this@MainActivity)
+                    WatchlistRepository.initialize(this@MainActivity)
+                    MonitorDataStore.initialize(this@MainActivity)
+                    SymbolAlertSettingsRepository.initialize(this@MainActivity)
+                    AlertCenter.initialize(this@MainActivity)
+                }
+                appInitialization.complete(Unit)
 
-        setContent {
-            AppShell(onExportDiagnostic = { createReportLauncher.launch("optionheatmap-diagnostic.txt") })
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED
+                ) {
+                    requestPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+
+                setContent {
+                    AppShell(onExportDiagnostic = { createReportLauncher.launch("optionheatmap-diagnostic.txt") })
+                }
+            } catch (error: Exception) {
+                appInitialization.completeExceptionally(error)
+                throw error
+            }
         }
     }
 
@@ -77,6 +92,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         DiagnosticLog.i(TAG, "APP_RESUMED")
         lifecycleScope.launch {
+            appInitialization.await()
             val settings = SettingsRepository.settings.first()
             val serviceActive = DataSyncService.isServiceActive()
             if (settings.monitoringRequested) {

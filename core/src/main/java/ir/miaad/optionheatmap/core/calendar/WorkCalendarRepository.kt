@@ -137,17 +137,19 @@ object WorkCalendarRepository {
     }
 
     /** Existing manual choice is removed; otherwise the opposite of the official state is stored. */
-    fun toggleManualOverride(date: JalaliDate): Boolean = synchronized(lock) {
-        if (isWeekend(date)) return@synchronized false
-        val current = mutableState.value
-        val updated = current.manualOverrides.toMutableMap()
-        if (updated.containsKey(date.key())) updated.remove(date.key())
-        else updated[date.key()] = !current.officialHolidays.contains(date.key())
-        val manualJson = JSONObject()
-        updated.forEach { (key, value) -> manualJson.put(key, value) }
-        val saved = preferences?.edit()?.putString(MANUAL_KEY, manualJson.toString())?.commit() ?: false
-        if (saved) mutableState.value = current.copy(manualOverrides = updated, message = "تغییر دستی ذخیره شد")
-        saved
+    suspend fun toggleManualOverride(date: JalaliDate): Boolean = withContext(Dispatchers.IO) {
+        synchronized(lock) {
+            if (isWeekend(date)) return@synchronized false
+            val current = mutableState.value
+            val updated = current.manualOverrides.toMutableMap()
+            if (updated.containsKey(date.key())) updated.remove(date.key())
+            else updated[date.key()] = !current.officialHolidays.contains(date.key())
+            val manualJson = JSONObject()
+            updated.forEach { (key, value) -> manualJson.put(key, value) }
+            val saved = preferences?.edit()?.putString(MANUAL_KEY, manualJson.toString())?.commit() ?: false
+            if (saved) mutableState.value = current.copy(manualOverrides = updated, message = "تغییر دستی ذخیره شد")
+            saved
+        }
     }
 
     fun isMarketWindowOpen(now: ZonedDateTime = ZonedDateTime.now(tehranZone)): Boolean {
@@ -190,7 +192,9 @@ object WorkCalendarRepository {
             }
             if (result == null) {
                 val checkedAt = System.currentTimeMillis()
-                val saved = preferences?.edit()?.putLong(UPDATED_KEY, checkedAt)?.commit() ?: false
+                val saved = withContext(Dispatchers.IO) {
+                    preferences?.edit()?.putLong(UPDATED_KEY, checkedAt)?.commit() ?: false
+                }
                 mutableState.value = mutableState.value.copy(
                     lastUpdatedMs = if (saved) checkedAt else mutableState.value.lastUpdatedMs,
                     updating = false,
@@ -198,7 +202,9 @@ object WorkCalendarRepository {
                 )
                 return@withLock
             }
-            saveOfficial(result.first, result.second, result.third)
+            withContext(Dispatchers.IO) {
+                saveOfficial(result.first, result.second, result.third)
+            }
             mutableState.value = mutableState.value.copy(
                 officialHolidays = result.first.values.flatten().toSet(),
                 version = result.second,

@@ -32,6 +32,7 @@ import ir.miaad.optionheatmap.core.data.WatchlistRepository
 import ir.miaad.optionheatmap.core.network.InstrumentSearchHit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun WatchlistScreen(
@@ -47,6 +48,7 @@ fun WatchlistScreen(
     var status by remember { mutableStateOf<String?>(null) }
     var confirmClear by remember { mutableStateOf(false) }
     val repository = remember { InstrumentRepository() }
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(query) {
         val raw = query.trim()
@@ -98,9 +100,11 @@ fun WatchlistScreen(
                 items(suggestions, key = { it.insCode }) { hit ->
                     Column(
                         Modifier.fillMaxWidth().clickable {
-                            val added = WatchlistRepository.add(hit.insCode, hit.symbol, hit.fullName)
-                            status = if (added) "${hit.symbol} اضافه شد" else "${hit.symbol} قبلاً در واچ‌لیست است"
-                            if (added) query = ""
+                            scope.launch {
+                                val added = WatchlistRepository.add(hit.insCode, hit.symbol, hit.fullName)
+                                status = if (added) "${hit.symbol} اضافه شد" else "${hit.symbol} قبلاً در واچ‌لیست است"
+                                if (added) query = ""
+                            }
                         }.padding(vertical = 8.dp)
                     ) {
                         Text(hit.symbol, fontSize = 14.sp)
@@ -131,8 +135,10 @@ fun WatchlistScreen(
                             Text(item.fullName, fontSize = 10.sp)
                             Text(if (item.enabled) "رصد فعال" else "رصد متوقف", fontSize = 10.sp)
                         }
-                        Switch(checked = item.enabled, onCheckedChange = { WatchlistRepository.setEnabled(item.insCode, it) })
-                        TextButton(onClick = { WatchlistRepository.remove(item.insCode) }) { Text("حذف") }
+                        Switch(checked = item.enabled, onCheckedChange = { enabled ->
+                            scope.launch { WatchlistRepository.setEnabled(item.insCode, enabled) }
+                        })
+                        TextButton(onClick = { scope.launch { WatchlistRepository.remove(item.insCode) } }) { Text("حذف") }
                     }
                 }
             }
@@ -146,9 +152,11 @@ fun WatchlistScreen(
             text = { Text("تمام نمادهای فهرست حذف می‌شوند. این کار قابل بازگشت نیست.") },
             confirmButton = {
                 Button(onClick = {
-                    WatchlistRepository.clear()
-                    confirmClear = false
-                    status = "واچ‌لیست پاک شد"
+                    scope.launch {
+                        val cleared = WatchlistRepository.clear()
+                        confirmClear = false
+                        status = if (cleared) "واچ‌لیست پاک شد" else "پاک کردن واچ‌لیست ناموفق بود"
+                    }
                 }) { Text("پاک کن") }
             },
             dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("انصراف") } }

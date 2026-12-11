@@ -99,6 +99,121 @@ interface ArchiveDao {
     @Query("SELECT COALESCE(SUM(payload_size_bytes), 0) FROM archive_outbox")
     suspend fun sumPendingOutboxBytes(): Long
 
+    @Query("SELECT MIN(queued_at_ms) FROM archive_outbox")
+    suspend fun oldestPendingQueuedAtMs(): Long?
+
+    @Query("SELECT COUNT(*) FROM archive_days")
+    suspend fun countArchiveDays(): Long
+
+    @Query("SELECT COUNT(*) FROM archive_engine_minutes")
+    suspend fun countArchiveMinutes(): Long
+
+    @Query("""
+        SELECT d.* FROM archive_days AS d
+        WHERE d.day_state = 'ARCHIVED'
+          AND EXISTS (
+              SELECT 1 FROM archive_engine_minutes AS m
+              WHERE m.day_key = d.day_key
+          )
+        ORDER BY d.gregorian_epoch_day DESC, d.day_key DESC
+        LIMIT 1
+    """)
+    suspend fun getLatestArchivedDayWithData(): ArchiveDayEntity?
+
+    @Query("""
+        SELECT COUNT(*) FROM archive_days AS d
+        WHERE d.day_state NOT IN ('OPEN', 'ARCHIVED')
+           OR d.first_data_at_ms <= 0
+           OR d.last_data_at_ms < d.first_data_at_ms
+           OR d.block_format_version != 1
+           OR NOT EXISTS (
+               SELECT 1 FROM archive_engine_minutes AS m
+               WHERE m.day_key = d.day_key
+           )
+    """)
+    suspend fun countInvalidArchiveDays(): Long
+
+    @Query("""
+        SELECT COUNT(*) FROM archive_engine_minutes AS m
+        WHERE m.engine_type NOT IN ('FLOW_SHORT', 'FLOW_MID', 'SMART_MONEY_SHORT', 'SMART_MONEY_MID')
+           OR m.minute_index NOT BETWEEN 0 AND 255
+           OR m.buy_max_score < 0 OR m.buy_max_score > 1.0e308
+           OR m.sell_max_abs_score < 0 OR m.sell_max_abs_score > 1.0e308
+           OR m.buy_count < 0 OR m.sell_count < 0
+           OR (m.buy_count = 0 AND m.first_buy_at_ms IS NOT NULL)
+           OR (m.buy_count > 0 AND (m.first_buy_at_ms IS NULL OR m.first_buy_at_ms <= 0))
+           OR (m.sell_count = 0 AND m.first_sell_at_ms IS NOT NULL)
+           OR (m.sell_count > 0 AND (m.first_sell_at_ms IS NULL OR m.first_sell_at_ms <= 0))
+           OR m.price_sum < 0 OR m.price_sum > 1.0e308
+           OR m.price_count < 0
+           OR (m.price_count = 0 AND (
+               m.price_sum != 0 OR m.first_price IS NOT NULL OR m.first_price_at_ms IS NOT NULL
+               OR m.last_price IS NOT NULL OR m.last_price_at_ms IS NOT NULL
+               OR m.min_price IS NOT NULL OR m.max_price IS NOT NULL
+           ))
+           OR (m.price_count > 0 AND (
+               m.first_price IS NULL OR m.first_price <= 0 OR m.first_price > 1.0e308
+               OR m.last_price IS NULL OR m.last_price <= 0 OR m.last_price > 1.0e308
+               OR m.min_price IS NULL OR m.min_price <= 0 OR m.min_price > 1.0e308
+               OR m.max_price IS NULL OR m.max_price <= 0 OR m.max_price > 1.0e308
+               OR m.first_price_at_ms IS NULL OR m.first_price_at_ms <= 0
+               OR m.last_price_at_ms IS NULL OR m.last_price_at_ms < m.first_price_at_ms
+               OR m.min_price > m.max_price
+               OR m.first_price < m.min_price OR m.first_price > m.max_price
+               OR m.last_price < m.min_price OR m.last_price > m.max_price
+           ))
+    """)
+    suspend fun countInvalidArchiveMinutes(): Long
+
+    @Query("""
+        SELECT COUNT(*) FROM archive_observation_receipts AS r
+        WHERE NOT EXISTS (
+            SELECT 1 FROM archive_engine_minutes AS m
+            WHERE m.day_key = r.day_key
+              AND m.ins_code = r.ins_code
+              AND m.engine_type = r.engine_type
+              AND m.minute_index = r.minute_index
+        )
+    """)
+    suspend fun countOrphanArchiveReceipts(): Long
+
+    @Query("""
+        SELECT COUNT(*) FROM archive_engine_minutes AS m
+        LEFT JOIN (
+            SELECT day_key, ins_code, engine_type, minute_index,
+                SUM(CASE WHEN bias LIKE 'خرید%' THEN 1 ELSE 0 END) AS buy_count,
+                SUM(CASE WHEN bias LIKE 'فروش%' THEN 1 ELSE 0 END) AS sell_count,
+                MAX(CASE WHEN bias LIKE 'خرید%' THEN score ELSE 0 END) AS buy_max_score,
+                MAX(CASE WHEN bias LIKE 'فروش%' THEN ABS(score) ELSE 0 END) AS sell_max_abs_score,
+                MIN(CASE WHEN bias LIKE 'خرید%' THEN timestamp_ms END) AS first_buy_at_ms,
+                MIN(CASE WHEN bias LIKE 'فروش%' THEN timestamp_ms END) AS first_sell_at_ms,
+                SUM(CASE WHEN price > 0 AND price < 1.0e308 THEN price ELSE 0 END) AS price_sum,
+                SUM(CASE WHEN price > 0 AND price < 1.0e308 THEN 1 ELSE 0 END) AS price_count,
+                MIN(CASE WHEN price > 0 AND price < 1.0e308 THEN timestamp_ms END) AS first_price_at_ms,
+                MAX(CASE WHEN price > 0 AND price < 1.0e308 THEN timestamp_ms END) AS last_price_at_ms,
+                MIN(CASE WHEN price > 0 AND price < 1.0e308 THEN price END) AS min_price,
+                MAX(CASE WHEN price > 0 AND price < 1.0e308 THEN price END) AS max_price
+            FROM archive_observation_receipts
+            GROUP BY day_key, ins_code, engine_type, minute_index
+        ) AS r
+        ON r.day_key = m.day_key AND r.ins_code = m.ins_code
+           AND r.engine_type = m.engine_type AND r.minute_index = m.minute_index
+        WHERE m.buy_count != COALESCE(r.buy_count, 0)
+           OR m.sell_count != COALESCE(r.sell_count, 0)
+           OR m.buy_max_score != MAX(0, COALESCE(r.buy_max_score, 0))
+           OR m.sell_max_abs_score != MAX(0, COALESCE(r.sell_max_abs_score, 0))
+           OR m.first_buy_at_ms IS NOT r.first_buy_at_ms
+           OR m.first_sell_at_ms IS NOT r.first_sell_at_ms
+           OR m.price_count != COALESCE(r.price_count, 0)
+           OR ABS(m.price_sum - COALESCE(r.price_sum, 0)) >
+                0.000001 * MAX(1, ABS(COALESCE(r.price_sum, 0)))
+           OR m.first_price_at_ms IS NOT r.first_price_at_ms
+           OR m.last_price_at_ms IS NOT r.last_price_at_ms
+           OR m.min_price IS NOT r.min_price
+           OR m.max_price IS NOT r.max_price
+    """)
+    suspend fun countInconsistentArchiveMinuteAggregates(): Long
+
     @Query(
         """
         SELECT * FROM archive_outbox

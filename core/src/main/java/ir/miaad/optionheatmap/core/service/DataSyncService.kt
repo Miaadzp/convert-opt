@@ -48,6 +48,7 @@ class DataSyncService : Service() {
     private val cleanupScope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
     private var wakeLock: PowerManager.WakeLock? = null
     private var pollingJob: Job? = null
+    private var calendarRefreshJob: Job? = null
     private var monitoringWatcherJob: Job? = null
     private var cleanupJob: Job? = null
     // All three fields below are owned by lifecycleLock. The pending slot coalesces
@@ -85,6 +86,7 @@ class DataSyncService : Service() {
         private const val EXTRA_FORCE_DISABLE = "force_disable_monitoring"
         private const val EXTRA_COMMAND_REVISION = "monitoring_command_revision"
         private const val POLL_INTERVAL_MS = 10_000L
+        private const val CALENDAR_REFRESH_INTERVAL_MS = 24L * 60L * 60L * 1_000L
         private val lifecycleLock = Any()
         private var startRequestPending = false
         private var serviceInstanceActive = false
@@ -256,6 +258,20 @@ class DataSyncService : Service() {
 
     private fun startPolling() {
         DiagnosticLog.i("OH-DataSync", "SERVICE_POLLING_STARTED")
+        if (calendarRefreshJob?.isActive != true) {
+            calendarRefreshJob = serviceScope.launch {
+                while (isActive) {
+                    try {
+                        WorkCalendarRepository.updateFromInternet()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        DiagnosticLog.e("OH-DataSync", "CALENDAR_REFRESH_FAILED", error)
+                    }
+                    delay(CALENDAR_REFRESH_INTERVAL_MS)
+                }
+            }
+        }
         shortEngineScheduler.start(serviceScope)
         if (archiveOutboxDrainJob?.isActive != true) {
             archiveOutboxDrainJob = archiveOutboxDrainWorker.start(serviceScope)
@@ -550,6 +566,8 @@ class DataSyncService : Service() {
         DiagnosticLog.i("OH-DataSync", "SERVICE_STOP_ATTEMPT reason=${request.reason} startId=${request.startId} expectedRevision=${request.expectedRevision}")
         pollingJob?.cancel()
         pollingJob = null
+        calendarRefreshJob?.cancel()
+        calendarRefreshJob = null
         monitoringWatcherJob?.cancel()
         monitoringWatcherJob = null
         shortEngineScheduler.stop()
@@ -673,6 +691,9 @@ class DataSyncService : Service() {
                 runCatching { pollingJob?.cancel() }
                     .onFailure { DiagnosticLog.e("OH-DataSync", "Could not cancel polling on timeout", it) }
                 pollingJob = null
+                runCatching { calendarRefreshJob?.cancel() }
+                    .onFailure { DiagnosticLog.e("OH-DataSync", "Could not cancel calendar refresh on timeout", it) }
+                calendarRefreshJob = null
                 runCatching { monitoringWatcherJob?.cancel() }
                     .onFailure { DiagnosticLog.e("OH-DataSync", "Could not cancel monitoring watcher on timeout", it) }
                 monitoringWatcherJob = null
@@ -719,6 +740,8 @@ class DataSyncService : Service() {
         // observes this state and queues a restart, or observes the inactive state below.
         synchronized(lifecycleLock) { serviceStopping = true }
         pollingJob?.cancel()
+        calendarRefreshJob?.cancel()
+        calendarRefreshJob = null
         monitoringWatcherJob?.cancel()
         shortEngineScheduler.stop()
         archiveOutboxDrainJob?.cancel()

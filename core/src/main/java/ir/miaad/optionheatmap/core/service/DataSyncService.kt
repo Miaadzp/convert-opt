@@ -1,10 +1,5 @@
 package ir.miaad.optionheatmap.core.service
 
-internal const val CALENDAR_REFRESH_INTERVAL_MS = 24L * 60L * 60L * 1_000L
-
-internal fun calendarRefreshDelayMs(checkDurationMs: Long): Long =
-    (CALENDAR_REFRESH_INTERVAL_MS - checkDurationMs).coerceAtLeast(0L)
-
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -47,6 +42,11 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+
+internal const val CALENDAR_REFRESH_INTERVAL_MS = 24L * 60L * 60L * 1_000L
+
+internal fun calendarRefreshDelayMs(checkDurationMs: Long): Long =
+    (CALENDAR_REFRESH_INTERVAL_MS - checkDurationMs).coerceAtLeast(0L)
 
 class DataSyncService : Service() {
     private val serviceScope = CoroutineScope(Dispatchers.Default + SupervisorJob())

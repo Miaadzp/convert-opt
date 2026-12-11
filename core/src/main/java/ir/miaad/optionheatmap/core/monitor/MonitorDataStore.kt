@@ -44,8 +44,17 @@ enum class DataFreshness { WAITING, FRESH, STALE, ERROR }
 data class ApiHealth(
     val status: DataFreshness = DataFreshness.WAITING,
     val lastSuccessMs: Long? = null,
-    val message: String? = null
+    val message: String? = null,
+    /** Timestamp of the latest endpoint attempt; intentionally not restored from persisted history. */
+    val lastAttemptMs: Long? = null
 )
+
+fun ApiHealth.hasRecentError(nowMs: Long, maxAgeMs: Long): Boolean {
+    if (status != DataFreshness.ERROR || maxAgeMs < 0L) return false
+    val attemptedAtMs = lastAttemptMs ?: return false
+    val ageMs = nowMs - attemptedAtMs
+    return ageMs in 0..maxAgeMs
+}
 
 data class MonitorSymbolSnapshot(
     val symbol: String,
@@ -398,8 +407,13 @@ object MonitorDataStore {
     }
 
     private fun ApiAttemptStatus.toHealth(previousSuccess: Long?): ApiHealth =
-        if (success) ApiHealth(DataFreshness.FRESH, finishedAtMs)
-        else ApiHealth(DataFreshness.ERROR, previousSuccess, errorMessage ?: exceptionClass ?: "خطای نامشخص")
+        if (success) ApiHealth(DataFreshness.FRESH, finishedAtMs, lastAttemptMs = finishedAtMs)
+        else ApiHealth(
+            DataFreshness.ERROR,
+            previousSuccess,
+            errorMessage ?: exceptionClass ?: "خطای نامشخص",
+            lastAttemptMs = finishedAtMs
+        )
 
     private fun logAttemptFailure(symbol: String, api: String, result: ApiAttemptStatus) {
         if (result.success) return
@@ -439,8 +453,10 @@ object MonitorDataStore {
 
     private fun <T> Result<T>.toHealth(now: Long, previousSuccess: Long?): ApiHealth =
         fold(
-            onSuccess = { ApiHealth(DataFreshness.FRESH, now) },
-            onFailure = { ApiHealth(DataFreshness.ERROR, previousSuccess, it.message ?: "خطای نامشخص") }
+            onSuccess = { ApiHealth(DataFreshness.FRESH, now, lastAttemptMs = now) },
+            onFailure = {
+                ApiHealth(DataFreshness.ERROR, previousSuccess, it.message ?: "خطای نامشخص", lastAttemptMs = now)
+            }
         )
 
 

@@ -107,23 +107,67 @@ object DiagnosticEventStore {
         if (!target.isFile) return emptyList()
         return runCatching {
             val bytes = AtomicFile(target).openRead().use { it.readBytes() }
-            val array = JSONArray(String(bytes, StandardCharsets.UTF_8))
-            (0 until array.length()).mapNotNull { index ->
-                val item = array.optJSONObject(index) ?: return@mapNotNull null
-                val severity = runCatching { DiagnosticSeverity.valueOf(item.optString("severity")) }
-                    .getOrDefault(DiagnosticSeverity.WARNING)
-                DiagnosticEvent(
-                    item.optString("id"), item.optString("component"), severity,
-                    item.optString("title"), item.optString("detail"),
-                    item.optLong("startedAtMs"), item.optLong("lastSeenAtMs"),
-                    if (item.isNull("resolvedAtMs")) null else item.optLong("resolvedAtMs")
-                )
-            }
+            decodePayload(String(bytes, StandardCharsets.UTF_8))
         }.getOrElse {
             readFailed = true
             Log.e(TAG, "Could not read structured diagnostic history; writes are suspended to protect the existing file", it)
             emptyList()
         }
+    }
+
+    internal fun decodePayload(payload: String): List<DiagnosticEvent> {
+        val array = JSONArray(payload)
+        val events = ArrayList<DiagnosticEvent>(array.length())
+        val seenIds = HashSet<String>()
+        for (index in 0 until array.length()) {
+            val item = array.opt(index) as? JSONObject
+                ?: throw org.json.JSONException("Event at index $index is not an object")
+            val id = requiredString(item, "id")
+            val component = requiredString(item, "component")
+            val severityName = requiredString(item, "severity")
+            val severity = runCatching { DiagnosticSeverity.valueOf(severityName) }
+                .getOrElse { throw org.json.JSONException("Invalid severity at index $index: $severityName") }
+            val title = requiredString(item, "title")
+            val detail = requiredString(item, "detail", allowBlank = true)
+            val startedAtMs = requiredTimestamp(item, "startedAtMs")
+            val lastSeenAtMs = requiredTimestamp(item, "lastSeenAtMs")
+            if (!item.has("resolvedAtMs")) {
+                throw org.json.JSONException("Missing resolvedAtMs at index $index")
+            }
+            val resolvedAtMs = if (item.isNull("resolvedAtMs")) null
+                else requiredTimestamp(item, "resolvedAtMs")
+            if (!seenIds.add(id)) {
+                throw org.json.JSONException("Duplicate event id at index $index: $id")
+            }
+            events += DiagnosticEvent(
+                id, component, severity, title, detail,
+                startedAtMs, lastSeenAtMs, resolvedAtMs
+            )
+        }
+        return events
+    }
+
+    private fun requiredString(
+        item: JSONObject,
+        name: String,
+        allowBlank: Boolean = false
+    ): String {
+        val value = item.opt(name) as? String
+            ?: throw org.json.JSONException("Missing or invalid string field: $name")
+        if (!allowBlank && value.isBlank()) {
+            throw org.json.JSONException("Blank required string field: $name")
+        }
+        return value
+    }
+
+    private fun requiredTimestamp(item: JSONObject, name: String): Long {
+        val value = item.opt(name) as? Number
+            ?: throw org.json.JSONException("Missing or invalid numeric field: $name")
+        val timestamp = value.toLong()
+        if (timestamp <= 0L || value.toDouble() != timestamp.toDouble()) {
+            throw org.json.JSONException("Invalid timestamp field: $name")
+        }
+        return timestamp
     }
 
     private fun writeLocked(target: File, events: List<DiagnosticEvent>) {

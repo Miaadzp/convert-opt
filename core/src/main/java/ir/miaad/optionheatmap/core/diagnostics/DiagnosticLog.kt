@@ -9,6 +9,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.Executors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Writes timestamped diagnostics in hourly files and retains an exact rolling 36-hour window. */
 object DiagnosticLog {
@@ -18,23 +21,31 @@ object DiagnosticLog {
     private const val RETENTION_MS = 36L * 60L * 60L * 1_000L
     private const val HOUR_MS = 60L * 60L * 1_000L
     private val lock = Any()
+    private val ioExecutor = Executors.newSingleThreadExecutor { task ->
+        Thread(task, "diagnostic-io").apply { isDaemon = true }
+    }
     @Volatile private var directory: File? = null
+    private var initializedDirectoryPath: String? = null
     @Volatile private var crashHandlerInstalled = false
 
     fun initialize(context: Context) {
-        synchronized(lock) {
-            val target = File(context.applicationContext.filesDir, "diagnostics")
-            if (!target.exists() && !target.mkdirs()) {
-                Log.e(TAG, "Could not create diagnostics directory")
-                return
-            }
-            val firstInitialization = directory?.absolutePath != target.absolutePath
-            directory = target
-            DiagnosticEventStore.initialize(context.applicationContext)
-            if (firstInitialization) {
-                migrateLegacyLogsLocked(target, System.currentTimeMillis())
-                pruneExpiredLocked(target, System.currentTimeMillis())
-                appendLocked("INFO", TAG, "DIAGNOSTIC_SESSION_START appVersion=1.0 retentionHours=36")
+        val appContext = context.applicationContext
+        val target = File(appContext.filesDir, "diagnostics")
+        directory = target
+        ioExecutor.execute {
+            synchronized(lock) {
+                if (!target.exists() && !target.mkdirs()) {
+                    Log.e(TAG, "Could not create diagnostics directory")
+                    return@synchronized
+                }
+                val firstInitialization = initializedDirectoryPath != target.absolutePath
+                initializedDirectoryPath = target.absolutePath
+                DiagnosticEventStore.initialize(appContext)
+                if (firstInitialization) {
+                    migrateLegacyLogsLocked(target, System.currentTimeMillis())
+                    pruneExpiredLocked(target, System.currentTimeMillis())
+                    appendLocked("INFO", TAG, "DIAGNOSTIC_SESSION_START appVersion=1.0 retentionHours=36")
+                }
             }
         }
         installCrashHandler()
@@ -54,25 +65,27 @@ object DiagnosticLog {
         Log.e(tag, message, error)
         val detail = if (error == null) message else "$message\n${Log.getStackTraceString(error)}"
         append("ERROR", tag, detail)
-        DiagnosticEventStore.recordOccurrence(
-            DiagnosticIssue(
-                id = "log.error",
-                component = tag,
-                severity = DiagnosticSeverity.ERROR,
-                title = message.take(180),
-                detail = detail.take(4_000)
+        ioExecutor.execute {
+            DiagnosticEventStore.recordOccurrence(
+                DiagnosticIssue(
+                    id = "log.error",
+                    component = tag,
+                    severity = DiagnosticSeverity.ERROR,
+                    title = message.take(180),
+                    detail = detail.take(4_000)
+                )
             )
-        )
+        }
     }
 
     fun stackTrace(error: Throwable): String = Log.getStackTraceString(error)
 
     /** Exports every diagnostic record whose timestamp falls inside the last 36 hours. */
-    fun export(context: Context, uri: Uri): Boolean {
-        return try {
+    suspend fun export(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        try {
             val snapshot = synchronized(lock) {
                 val target = directory ?: File(context.applicationContext.filesDir, "diagnostics")
-                if (!target.exists()) return false
+                if (!target.exists()) return@withContext false
                 val now = System.currentTimeMillis()
                 val cutoff = now - RETENTION_MS
                 pruneExpiredLocked(target, now)
@@ -113,7 +126,7 @@ object DiagnosticLog {
             }
             context.contentResolver.openOutputStream(uri, "wt")?.bufferedWriter(Charsets.UTF_8)?.use {
                 it.write(snapshot)
-            } ?: return false
+            } ?: return@withContext false
             true
         } catch (error: Exception) {
             Log.e(TAG, "Diagnostic export failed", error)
@@ -122,7 +135,9 @@ object DiagnosticLog {
     }
 
     private fun append(level: String, tag: String, message: String) {
-        synchronized(lock) { appendLocked(level, tag, message) }
+        ioExecutor.execute {
+            synchronized(lock) { appendLocked(level, tag, message) }
+        }
     }
 
     private fun appendLocked(level: String, tag: String, message: String) {

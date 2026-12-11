@@ -33,10 +33,12 @@ class MainActivity : ComponentActivity() {
 
     private val createReportLauncher = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
         if (uri != null) {
-            DiagnosticLog.i(TAG, "DIAGNOSTIC_EXPORT_STARTED")
-            val saved = DiagnosticLog.export(this, uri)
-            DiagnosticLog.i(TAG, "DIAGNOSTIC_EXPORT_FINISHED success=$saved")
-            Toast.makeText(this, if (saved) "گزارش تشخیصی ذخیره شد" else "ذخیره گزارش ناموفق بود", Toast.LENGTH_LONG).show()
+            lifecycleScope.launch {
+                DiagnosticLog.i(TAG, "DIAGNOSTIC_EXPORT_STARTED")
+                val saved = DiagnosticLog.export(this@MainActivity, uri)
+                DiagnosticLog.i(TAG, "DIAGNOSTIC_EXPORT_FINISHED success=$saved")
+                Toast.makeText(this@MainActivity, if (saved) "گزارش تشخیصی ذخیره شد" else "ذخیره گزارش ناموفق بود", Toast.LENGTH_LONG).show()
+            }
         } else {
             DiagnosticLog.w(TAG, "DIAGNOSTIC_EXPORT_CANCELLED")
         }

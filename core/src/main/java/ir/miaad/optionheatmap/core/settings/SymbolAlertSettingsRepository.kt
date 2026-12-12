@@ -1,6 +1,8 @@
 package ir.miaad.optionheatmap.core.settings
 
 import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -49,15 +51,17 @@ object SymbolAlertSettingsRepository {
     fun get(insCode: String): SymbolAlertSettings =
         mutableSettings.value[insCode] ?: SymbolAlertSettings()
 
-    fun save(insCode: String, value: SymbolAlertSettings): Boolean = synchronized(lock) {
-        if (insCode.isBlank()) return@synchronized false
-        val prefs = preferences ?: return@synchronized false
-        val saved = prefs.edit()
-            .putBoolean(key(insCode, "in_app"), value.inAppEnabled)
-            .putBoolean(key(insCode, "system_notification"), value.systemNotificationEnabled)
-            .commit()
-        if (saved) mutableSettings.value = mutableSettings.value + (insCode to value)
-        saved
+    suspend fun save(insCode: String, value: SymbolAlertSettings): Boolean = withContext(Dispatchers.IO) {
+        synchronized(lock) {
+            if (insCode.isBlank()) return@synchronized false
+            val prefs = preferences ?: return@synchronized false
+            val saved = prefs.edit()
+                .putBoolean(key(insCode, "in_app"), value.inAppEnabled)
+                .putBoolean(key(insCode, "system_notification"), value.systemNotificationEnabled)
+                .commit()
+            if (saved) mutableSettings.value = mutableSettings.value + (insCode to value)
+            saved
+        }
     }
 
     private fun key(insCode: String, output: String): String = "${PREFIX}${insCode}_${output}"

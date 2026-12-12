@@ -309,7 +309,7 @@ fun CompactTsetmcStatusBar(
             )
         }
         Column(
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1.15f),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             CompactStatusLabel(
@@ -339,7 +339,7 @@ fun CompactTsetmcStatusBar(
             }
         }
         Column(
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1.4f),
             horizontalAlignment = Alignment.Start
         ) {
             CompactStatusLabel(

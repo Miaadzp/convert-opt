@@ -97,7 +97,6 @@ private class MutableSymbolState(val item: WatchlistItem) {
 
 object MonitorDataStore {
     private const val TAG = "OH-DIAG-Store"
-    private const val AFTER_HOURS_FRESH_TRADE_WINDOW_MS = 5 * 60_000L
     private val states = LinkedHashMap<String, MutableSymbolState>()
     private val monitors = LinkedHashMap<String, SymbolMonitor>()
     private val repository = InstrumentRepository()
@@ -165,30 +164,6 @@ object MonitorDataStore {
     private val mutableSnapshots = MutableStateFlow<List<MonitorSymbolSnapshot>>(emptyList())
     val snapshots: StateFlow<List<MonitorSymbolSnapshot>> = mutableSnapshots.asStateFlow()
 
-    /**
-     * During a trading day, every symbol is eligible inside the market session.
-     * Outside the session, only symbols with a trade in the last five phone-clock
-     * minutes remain eligible. Holidays never run periodic monitoring.
-     */
-    fun shouldMonitorSymbol(
-        insCode: String,
-        nowMs: Long = System.currentTimeMillis()
-    ): Boolean {
-        val date = WorkCalendarRepository.jalaliDateAt(nowMs)
-        if (!WorkCalendarRepository.isTradingDay(date)) return false
-
-        val tehranNow = WorkCalendarRepository.tehranDateTimeAt(nowMs)
-        if (WorkCalendarRepository.isMarketWindowOpen(tehranNow)) return true
-
-        val lastTradeAtMs = mutableSnapshots.value
-            .firstOrNull { it.insCode == insCode }
-            ?.price
-            ?.lastTradeAtMs
-            ?: return false
-        val ageMs = nowMs - lastTradeAtMs
-        return ageMs >= 0L && ageMs < AFTER_HOURS_FRESH_TRADE_WINDOW_MS
-    }
-
     suspend fun updateAlertConfig(config: AlertConfig) {
         restoreReady?.await()
         refreshMutex.withLock { monitors.values.forEach { it.updateConfig(config) } }
@@ -229,11 +204,7 @@ object MonitorDataStore {
             val cycleId = UUID.randomUUID().toString()
             val cycleStartedAt = System.currentTimeMillis()
             val activeItems = WatchlistRepository.items.value.filter { it.enabled }
-            val eligibleItems = when {
-                forceInitial || marketOpen -> activeItems
-                else -> activeItems.filter { shouldMonitorSymbol(it.insCode, cycleStartedAt) }
-            }
-            val dueItems = eligibleItems.filter {
+            val dueItems = activeItems.filter {
                 forceInitial || MarketCycleStore.shouldAttempt(it.insCode, cycleStartedAt)
             }
 

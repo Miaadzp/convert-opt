@@ -51,6 +51,29 @@ private fun timeText(value: Long?): String = value?.takeIf { it > 0L }?.let {
 } ?: "ثبت نشده"
 
 @Composable
+private fun CompactStatusLabel(
+    text: String,
+    color: Color,
+    modifier: Modifier = Modifier,
+    fontSizeSp: Int = 9,
+    lineHeightSp: Int = 11,
+    maxLines: Int = 2,
+    softWrap: Boolean = true,
+) {
+    Text(
+        text = text,
+        modifier = modifier,
+        color = color,
+        fontSize = fontSizeSp.sp,
+        lineHeight = lineHeightSp.sp,
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        maxLines = maxLines,
+        softWrap = softWrap,
+        overflow = androidx.compose.ui.text.style.TextOverflow.Visible
+    )
+}
+
+@Composable
 fun CompactTsetmcStatusBar(
     snapshots: List<MonitorSymbolSnapshot>,
     settings: AppSettings,
@@ -147,8 +170,8 @@ fun CompactTsetmcStatusBar(
         HealthLevel.BROKEN -> Color(0xFFE34B4B)
         HealthLevel.STOPPED -> Color.Black
     }
-    val lastTrade = activeSnapshots.mapNotNull { it.price?.lastTradeAtMs }.maxOrNull()
-    val lastTradeLabel = lastTrade?.let { timestamp ->
+    val lastTradeTimestampMs = snapshots.mapNotNull { it.price?.lastTradeAtMs }.maxOrNull()
+    val timeLabel = lastTradeTimestampMs?.let { timestamp ->
         SimpleDateFormat("HH:mm:ss", Locale.US).apply {
             timeZone = TimeZone.getTimeZone("Asia/Tehran")
         }.format(Date(timestamp))
@@ -249,68 +272,52 @@ fun CompactTsetmcStatusBar(
         onIssuesChanged(doctorIssues)
     }
 
+    val trafficLabel = "(${String.format(Locale.US, "%.1f", traffic.receivedBodyBytes / 1024.0)}KB / ${traffic.requestCount})"
+    val connectionColor = when (connection.phase) {
+        ConnectionRecoveryPhase.CONNECTED, ConnectionRecoveryPhase.RECOVERED -> MonitorColors.Accent
+        ConnectionRecoveryPhase.DEVICE_OFFLINE, ConnectionRecoveryPhase.RETRYING -> Color(0xFFFFB74D)
+        else -> MonitorColors.TextDim
+    }
+    val marketColor = if (marketLabel == "بازار باز") MonitorColors.Accent else Color(0xFFFFD166)
+
     Row(
         modifier = Modifier.fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 2.dp)
-            .background(Color(0xFF102A43), RoundedCornerShape(8.dp))
-            .padding(horizontal = 8.dp, vertical = 1.dp),
+            .background(
+                color = Color(0xFF102A43),
+                shape = RoundedCornerShape(8.dp)
+            )
+            .padding(horizontal = 8.dp, vertical = 1.dp)
+            .clickable { onOpenDoctor(doctorIssues) },
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-            Text(
-                "● $connectionLabel",
-                color = when (connection.phase) {
-                    ConnectionRecoveryPhase.CONNECTED, ConnectionRecoveryPhase.RECOVERED -> MonitorColors.Up
-                    ConnectionRecoveryPhase.DEVICE_OFFLINE -> MonitorColors.Down
-                    ConnectionRecoveryPhase.STOPPED -> Color.Gray
-                    else -> Color(0xFFFFB74D)
-                },
-                fontSize = 7.sp,
-                lineHeight = 7.sp,
-                maxLines = 1,
-                softWrap = false
-            )
-            Text(
-                "● $marketLabel",
-                color = if (marketOpen) MonitorColors.Accent else Color(0xFFFFD166),
-                fontSize = 7.sp,
-                lineHeight = 7.sp,
-                maxLines = 1,
-                softWrap = false
-            )
-        }
-        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(clockMs)),
+        CompactStatusLabel(
+            text = "◉ $connectionLabel",
+            color = connectionColor,
+            modifier = Modifier.weight(1f)
+        )
+        CompactStatusLabel(
+            text = "● $marketLabel",
+            color = marketColor,
+            modifier = Modifier.weight(1.15f)
+        )
+        Column(
+            modifier = Modifier.weight(1.4f),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            CompactStatusLabel(
+                text = "◷ $timeLabel",
                 color = Color(0xFF8CC8FF),
-                fontSize = 7.sp,
-                lineHeight = 7.sp,
+                fontSizeSp = 7,
+                lineHeightSp = 7,
                 maxLines = 1,
                 softWrap = false
             )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.clickable { onOpenDoctor(doctorIssues) }
-            ) {
-                Box(Modifier.size(6.dp).background(healthColor, CircleShape))
-                Spacer(Modifier.width(4.dp))
-                Text("status", color = Color.White, fontSize = 7.sp, lineHeight = 7.sp, maxLines = 1)
-            }
-        }
-        Column(Modifier.weight(1f), horizontalAlignment = Alignment.Start) {
-            Text(
-                lastTradeLabel,
-                color = Color(0xFF8CC8FF),
-                fontSize = 7.sp,
-                lineHeight = 7.sp,
-                maxLines = 1,
-                softWrap = false
-            )
-            Text(
-                "(${String.format(Locale.US, "%.1f", traffic.receivedBodyBytes / 1024.0)}KB / ${traffic.requestCount})",
+            CompactStatusLabel(
+                text = trafficLabel,
                 color = Color(0xFFD6E6F5),
-                fontSize = 7.sp,
-                lineHeight = 7.sp,
+                fontSizeSp = 7,
+                lineHeightSp = 7,
                 maxLines = 1,
                 softWrap = false
             )

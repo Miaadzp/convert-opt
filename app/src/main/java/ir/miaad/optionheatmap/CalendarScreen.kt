@@ -123,7 +123,7 @@ fun CalendarScreen(onBack: () -> Unit) {
                                             false
                                         } == null
                                         if (longPressed) {
-                                            WorkCalendarRepository.toggleManualOverride(date)
+                                            scope.launch { WorkCalendarRepository.toggleManualOverride(date) }
                                             waitForUpOrCancellation()
                                         }
                                     }

@@ -170,7 +170,7 @@ fun CompactTsetmcStatusBar(
         HealthLevel.BROKEN -> Color(0xFFE34B4B)
         HealthLevel.STOPPED -> Color.Black
     }
-    val lastTradeTimestampMs = snapshots.mapNotNull { it.price?.lastTradeAtMs }.maxOrNull()
+    val lastTradeTimestampMs = activeSnapshots.mapNotNull { it.price?.lastTradeAtMs }.maxOrNull()
     val timeLabel = lastTradeTimestampMs?.let { timestamp ->
         SimpleDateFormat("HH:mm:ss", Locale.US).apply {
             timeZone = TimeZone.getTimeZone("Asia/Tehran")
@@ -283,27 +283,64 @@ fun CompactTsetmcStatusBar(
     Row(
         modifier = Modifier.fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 2.dp)
-            .background(
-                color = Color(0xFF102A43),
-                shape = RoundedCornerShape(8.dp)
-            )
-            .padding(horizontal = 8.dp, vertical = 1.dp)
-            .clickable { onOpenDoctor(doctorIssues) },
+            .background(Color(0xFF102A43), RoundedCornerShape(8.dp))
+            .padding(horizontal = 8.dp, vertical = 1.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        CompactStatusLabel(
-            text = "◉ $connectionLabel",
-            color = connectionColor,
-            modifier = Modifier.weight(1f)
-        )
-        CompactStatusLabel(
-            text = "● $marketLabel",
-            color = marketColor,
-            modifier = Modifier.weight(1.15f)
-        )
         Column(
-            modifier = Modifier.weight(1.4f),
+            modifier = Modifier.weight(1f),
+            horizontalAlignment = Alignment.End
+        ) {
+            CompactStatusLabel(
+                text = "◉ $connectionLabel",
+                color = connectionColor,
+                fontSizeSp = 7,
+                lineHeightSp = 7,
+                maxLines = 1,
+                softWrap = false
+            )
+            CompactStatusLabel(
+                text = "● $marketLabel",
+                color = marketColor,
+                fontSizeSp = 7,
+                lineHeightSp = 7,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+        Column(
+            modifier = Modifier.weight(1f),
             horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            CompactStatusLabel(
+                text = SimpleDateFormat("HH:mm:ss", Locale.US).apply {
+                    timeZone = TimeZone.getTimeZone("Asia/Tehran")
+                }.format(Date(clockMs)),
+                color = Color(0xFF8CC8FF),
+                fontSizeSp = 7,
+                lineHeightSp = 7,
+                maxLines = 1,
+                softWrap = false
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.clickable { onOpenDoctor(doctorIssues) }
+            ) {
+                Box(Modifier.size(6.dp).background(healthColor, CircleShape))
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    "status",
+                    color = Color.White,
+                    fontSize = 7.sp,
+                    lineHeight = 7.sp,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            horizontalAlignment = Alignment.Start
         ) {
             CompactStatusLabel(
                 text = "◷ $timeLabel",

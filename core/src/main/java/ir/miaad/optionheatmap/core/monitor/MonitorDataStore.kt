@@ -208,7 +208,7 @@ object MonitorDataStore {
                 forceInitial || MarketCycleStore.shouldAttempt(it.insCode, cycleStartedAt)
             }
 
-            DiagnosticLog.i(TAG, "REFRESH_START cycle_id=$cycleId initial=$forceInitial marketOpen=$marketOpen activeCount=${activeItems.size} eligibleCount=${eligibleItems.size} due=${dueItems.map { "${it.symbol}:${it.insCode}" }}")
+            DiagnosticLog.i(TAG, "REFRESH_START cycle_id=$cycleId initial=$forceInitial marketOpen=$marketOpen activeCount=${activeItems.size} eligibleCount=${activeItems.size} due=${dueItems.map { "${it.symbol}:${it.insCode}" }}")
             coroutineScope {
                 dueItems.mapNotNull { item ->
                     val state = states[item.insCode] ?: return@mapNotNull null

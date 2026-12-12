@@ -11,9 +11,9 @@
 
     <application
         android:allowBackup="true"
+        android:label="زنجیره آپشن Heatmap"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
-        android:label="زنجیره آپشن Heatmap"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="true">

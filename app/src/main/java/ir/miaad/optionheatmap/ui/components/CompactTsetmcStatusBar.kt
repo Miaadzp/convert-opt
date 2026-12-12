@@ -148,6 +148,11 @@ fun CompactTsetmcStatusBar(
         HealthLevel.STOPPED -> Color.Black
     }
     val lastTrade = activeSnapshots.mapNotNull { it.price?.lastTradeAtMs }.maxOrNull()
+    val lastTradeLabel = lastTrade?.let { timestamp ->
+        SimpleDateFormat("HH:mm:ss", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("Asia/Tehran")
+        }.format(Date(timestamp))
+    } ?: "--:--:--"
     val lastCompleteAnalysis = activeSnapshots.mapNotNull { it.lastCompleteCycleMs }.maxOrNull()
     val engineTimes = listOf(
         "جریان سفارش کوتاه" to flowShort.values.maxOfOrNull { it.timestampMs },
@@ -248,33 +253,68 @@ fun CompactTsetmcStatusBar(
         modifier = Modifier.fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 2.dp)
             .background(Color(0xFF102A43), RoundedCornerShape(8.dp))
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .padding(horizontal = 8.dp, vertical = 1.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-            Text("● $connectionLabel", color = when (connection.phase) {
-                ConnectionRecoveryPhase.CONNECTED, ConnectionRecoveryPhase.RECOVERED -> MonitorColors.Up
-                ConnectionRecoveryPhase.DEVICE_OFFLINE -> MonitorColors.Down
-                ConnectionRecoveryPhase.STOPPED -> Color.Gray
-                else -> Color(0xFFFFB74D)
-            }, fontSize = 9.sp)
-            Text("● $marketLabel", color = if (marketOpen) MonitorColors.Accent else Color(0xFFFFD166), fontSize = 9.sp)
+            Text(
+                "● $connectionLabel",
+                color = when (connection.phase) {
+                    ConnectionRecoveryPhase.CONNECTED, ConnectionRecoveryPhase.RECOVERED -> MonitorColors.Up
+                    ConnectionRecoveryPhase.DEVICE_OFFLINE -> MonitorColors.Down
+                    ConnectionRecoveryPhase.STOPPED -> Color.Gray
+                    else -> Color(0xFFFFB74D)
+                },
+                fontSize = 7.sp,
+                lineHeight = 7.sp,
+                maxLines = 1,
+                softWrap = false
+            )
+            Text(
+                "● $marketLabel",
+                color = if (marketOpen) MonitorColors.Accent else Color(0xFFFFD166),
+                fontSize = 7.sp,
+                lineHeight = 7.sp,
+                maxLines = 1,
+                softWrap = false
+            )
         }
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(clockMs)), color = Color(0xFF8CC8FF), fontSize = 11.sp)
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { onOpenDoctor(doctorIssues) }) {
-                Box(Modifier.size(8.dp).background(healthColor, CircleShape))
-                Spacer(Modifier.width(5.dp))
-                Text("status", color = Color.White, fontSize = 9.sp)
+            Text(
+                SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(clockMs)),
+                color = Color(0xFF8CC8FF),
+                fontSize = 7.sp,
+                lineHeight = 7.sp,
+                maxLines = 1,
+                softWrap = false
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.clickable { onOpenDoctor(doctorIssues) }
+            ) {
+                Box(Modifier.size(6.dp).background(healthColor, CircleShape))
+                Spacer(Modifier.width(4.dp))
+                Text("status", color = Color.White, fontSize = 7.sp, lineHeight = 7.sp, maxLines = 1)
             }
         }
-        Text(
-            "(${String.format(Locale.US, "%.1f", traffic.receivedBodyBytes / 1024.0)}KB / ${traffic.requestCount})",
-            modifier = Modifier.weight(1f),
-            color = Color(0xFFD6E6F5),
-            fontSize = 8.sp,
-            textAlign = androidx.compose.ui.text.style.TextAlign.Start
-        )
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.Start) {
+            Text(
+                lastTradeLabel,
+                color = Color(0xFF8CC8FF),
+                fontSize = 7.sp,
+                lineHeight = 7.sp,
+                maxLines = 1,
+                softWrap = false
+            )
+            Text(
+                "(${String.format(Locale.US, "%.1f", traffic.receivedBodyBytes / 1024.0)}KB / ${traffic.requestCount})",
+                color = Color(0xFFD6E6F5),
+                fontSize = 7.sp,
+                lineHeight = 7.sp,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
     }
 
 /*

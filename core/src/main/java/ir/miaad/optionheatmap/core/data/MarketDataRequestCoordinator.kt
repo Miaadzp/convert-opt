@@ -16,7 +16,7 @@ import kotlinx.coroutines.withContext
  * preventing their combined endpoint fan-out from creating excessive parallel traffic.
  */
 object MarketDataRequestCoordinator {
-    const val MAX_CONCURRENT_REQUESTS: Int = 4
+    const val MAX_CONCURRENT_REQUESTS: Int = 10
 
     private val mutex = Mutex()
     private val requestPermits = Semaphore(MAX_CONCURRENT_REQUESTS)

@@ -334,7 +334,7 @@ class TsetmcApi {
         if (!bypassRecoveryGate) ConnectionRecoveryController.awaitRequestPermission()
         val url = BASE_URL + path
 
-        // Every TSETMC request, including the recovery Probe, shares the same four permits.
+        // Every TSETMC request, including the recovery Probe, shares the same ten permits.
         // The Probe bypasses only the recovery gate, never this global network coordinator.
         return MarketDataRequestCoordinator.execute(url) {
             withContext(Dispatchers.IO) {

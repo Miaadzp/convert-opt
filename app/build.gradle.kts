@@ -14,7 +14,7 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "ir.miaad.optionheatmap"
+        applicationId = "ir.miaad.optionheatmap.b9compare"
         minSdk = 26
         targetSdk = 36
         versionCode = 1

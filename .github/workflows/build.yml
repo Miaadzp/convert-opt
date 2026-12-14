@@ -2,9 +2,9 @@ name: Build APK
 
 on:
   push:
-    branches: [ main, lewis, lewis-tests, lewis-b2, b8, b9 ]
+    branches: [ '**' ]
   pull_request:
-    branches: [ lewis ]
+    branches: [ '**' ]
   workflow_dispatch:
 
 jobs:

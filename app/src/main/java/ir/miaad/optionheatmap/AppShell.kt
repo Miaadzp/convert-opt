@@ -234,13 +234,13 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text("هشدار داخل برنامه", modifier = Modifier.weight(1f), fontSize = 14.sp)
                                         Switch(checked = symbolSettings.inAppEnabled, onCheckedChange = { enabled ->
-                                            SymbolAlertSettingsRepository.save(selected.insCode, symbolSettings.copy(inAppEnabled = enabled))
+                                            SymbolAlertSettingsRepository.setInAppEnabled(selected.insCode, enabled)
                                         })
                                     }
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text("اعلان سیستمی اندروید", modifier = Modifier.weight(1f), fontSize = 14.sp)
                                         Switch(checked = symbolSettings.systemNotificationEnabled, onCheckedChange = { enabled ->
-                                            SymbolAlertSettingsRepository.save(selected.insCode, symbolSettings.copy(systemNotificationEnabled = enabled))
+                                            SymbolAlertSettingsRepository.setSystemNotificationEnabled(selected.insCode, enabled)
                                         })
                                     }
                                 }

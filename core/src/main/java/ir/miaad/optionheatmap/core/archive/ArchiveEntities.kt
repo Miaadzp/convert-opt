@@ -409,3 +409,24 @@ data class MonitorSymbolAlertEntity(
     @ColumnInfo(name = "alert_code")
     val alertCode: String
 )
+
+@Entity(
+    tableName = "monitor_alert_history",
+    indices = [Index(value = ["gregorian_epoch_day"]), Index(value = ["timestamp_ms"])]
+)
+data class MonitorAlertHistoryEntity(
+    @PrimaryKey @ColumnInfo(name = "id") val id: String,
+    @ColumnInfo(name = "timestamp_ms") val timestampMs: Long,
+    @ColumnInfo(name = "day_key") val dayKey: String,
+    @ColumnInfo(name = "gregorian_epoch_day") val gregorianEpochDay: Long,
+    @ColumnInfo(name = "symbol") val symbol: String,
+    @ColumnInfo(name = "alert_kind") val alertKind: String,
+    @ColumnInfo(name = "alert_text") val alertText: String,
+    @ColumnInfo(name = "alert_code") val alertCode: String
+)
+
+data class AlertHistoryDay(
+    @ColumnInfo(name = "day_key") val dayKey: String,
+    @ColumnInfo(name = "gregorian_epoch_day") val gregorianEpochDay: Long
+)
+

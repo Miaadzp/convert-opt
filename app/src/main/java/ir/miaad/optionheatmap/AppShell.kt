@@ -118,6 +118,7 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
 
     LaunchedEffect(appResumed) {
         while (appResumed) {
+            MonitorDataStore.resetQueueChartDayIfNeeded()
             currentJalaliDateKey = WorkCalendarRepository.currentJalaliDate().key()
             delay(30_000L)
         }

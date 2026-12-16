@@ -17,9 +17,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         ArchiveOutboxEvictionAuditEntity::class,
         MonitorSymbolSnapshotEntity::class,
         MonitorSymbolSparkPointEntity::class,
-        MonitorSymbolAlertEntity::class
+        MonitorSymbolAlertEntity::class,
+        MonitorAlertHistoryEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 abstract class ArchiveDatabase : RoomDatabase() {
@@ -187,6 +188,26 @@ abstract class ArchiveDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("""
+                    CREATE TABLE IF NOT EXISTS monitor_alert_history (
+                        id TEXT NOT NULL,
+                        timestamp_ms INTEGER NOT NULL,
+                        day_key TEXT NOT NULL,
+                        gregorian_epoch_day INTEGER NOT NULL,
+                        symbol TEXT NOT NULL,
+                        alert_kind TEXT NOT NULL,
+                        alert_text TEXT NOT NULL,
+                        alert_code TEXT NOT NULL,
+                        PRIMARY KEY(id)
+                    )
+                """.trimIndent())
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_monitor_alert_history_gregorian_epoch_day ON monitor_alert_history(gregorian_epoch_day)")
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_monitor_alert_history_timestamp_ms ON monitor_alert_history(timestamp_ms)")
+            }
+        }
+
         @Volatile
         private var instance: ArchiveDatabase? = null
 
@@ -196,7 +217,7 @@ abstract class ArchiveDatabase : RoomDatabase() {
                     context.applicationContext,
                     ArchiveDatabase::class.java,
                     DATABASE_NAME
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { instance = it }
             }
     }
 }

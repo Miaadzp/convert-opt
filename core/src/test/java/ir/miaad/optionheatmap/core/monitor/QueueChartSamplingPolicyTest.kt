@@ -19,6 +19,14 @@ class QueueChartSamplingPolicyTest {
     }
 
     @Test
+    fun persistenceOccursOnlyOncePerSymbolMinuteAndOnlyForCurrentObservations() {
+        assertTrue(QueueChartSamplingPolicy.shouldPersistObservation(null, 60_000L, 60_001L))
+        assertFalse(QueueChartSamplingPolicy.shouldPersistObservation(60_000L, 60_002L, 60_003L))
+        assertFalse(QueueChartSamplingPolicy.shouldPersistObservation(null, 59_999L, 60_001L))
+        assertTrue(QueueChartSamplingPolicy.shouldPersistObservation(60_000L, 120_000L, 120_001L))
+    }
+
+    @Test
     fun liveUpdatesReplaceTheCurrentMinutePoint() {
         val points = mutableListOf(0L to 1.0)
 

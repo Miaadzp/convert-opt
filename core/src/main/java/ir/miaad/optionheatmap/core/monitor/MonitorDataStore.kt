@@ -111,7 +111,7 @@ object MonitorDataStore {
     @Volatile private var archiveDatabase: ArchiveDatabase? = null
     @Volatile private var restoreScheduled = false
     @Volatile private var queueChartDateKey: String? = null
-    @Volatile private var lastQueueChartMinute: Long? = null
+    private val lastQueueChartMinuteBySymbol = HashMap<String, Long>()
 
     fun initialize(context: Context) {
         MarketCycleStore.initialize(context)
@@ -168,7 +168,10 @@ object MonitorDataStore {
                     dao.deleteAllMonitorSymbolSparkPoints()
                     if (restoredPoints.isNotEmpty()) dao.insertMonitorSymbolSparkPoints(restoredPoints)
                 }
-                lastQueueChartMinute = restoredPoints.maxOfOrNull { it.timestampMs / QueueChartSamplingPolicy.MINUTE_MS }
+                lastQueueChartMinuteBySymbol.clear()
+                restoredPoints.groupBy { it.insCode }.forEach { (insCode, points) ->
+                    lastQueueChartMinuteBySymbol[insCode] = points.maxOf { QueueChartSamplingPolicy.minuteBucket(it.timestampMs) }
+                }
                 queueChartDateKey = todayKey
                 synchronizeWatchlistLocked()
                 publishActiveSnapshots()
@@ -246,6 +249,8 @@ object MonitorDataStore {
             DiagnosticLog.i(TAG, "SNAPSHOT_PUBLISHED count=${mutableSnapshots.value.size}")
             DiagnosticLog.i(TAG, "REFRESH_COMPLETE cycle_id=$cycleId durationMs=${System.currentTimeMillis() - cycleStartedAt} activeCount=${activeItems.size} dueCount=${dueItems.size}")
         }
+        // Sample only after every symbol in this cycle has completed and released the store lock.
+        recordQueueMinute()
     }
 
     private fun synchronizeWatchlistLocked() {
@@ -254,6 +259,7 @@ object MonitorDataStore {
         states.keys.filterNot { it in currentCodes }.forEach { code ->
             states.remove(code)
             monitors.remove(code)
+            lastQueueChartMinuteBySymbol.remove(code)
         }
         allItems.filter { it.enabled }.forEach { item ->
             if (!states.containsKey(item.insCode)) {
@@ -285,35 +291,41 @@ object MonitorDataStore {
     /** Clears the active chart at Tehran midnight, even while market monitoring is stopped. */
     suspend fun resetQueueChartDayIfNeeded(nowMs: Long = System.currentTimeMillis()) {
         restoreReady?.await()
-        refreshMutex.withLock {
-            val todayKey = WorkCalendarRepository.jalaliDateAt(nowMs).key()
-            if (!QueueChartSamplingPolicy.shouldReset(queueChartDateKey, todayKey)) return@withLock
-            archiveDatabase?.archiveDao()?.deleteAllMonitorSymbolSparkPoints()
-            states.values.forEach { it.queueHistory.clear() }
-            lastQueueChartMinute = null
-            publishActiveSnapshots()
-            queueChartDateKey = todayKey
-            DiagnosticLog.i(TAG, "QUEUE_CHART_DAY_RESET day=$todayKey")
-        }
+        refreshMutex.withLock { resetQueueChartDayLocked(nowMs) }
     }
 
-    /** Records at most one latest queue observation per Tehran-local minute. */
-    suspend fun recordQueueMinute(nowMs: Long = System.currentTimeMillis()) {
-        resetQueueChartDayIfNeeded(nowMs)
+    private suspend fun resetQueueChartDayLocked(nowMs: Long) {
+        val todayKey = WorkCalendarRepository.jalaliDateAt(nowMs).key()
+        if (!QueueChartSamplingPolicy.shouldReset(queueChartDateKey, todayKey)) return
+        archiveDatabase?.archiveDao()?.deleteAllMonitorSymbolSparkPoints()
+        states.values.forEach { it.queueHistory.clear() }
+        lastQueueChartMinuteBySymbol.clear()
+        queueChartDateKey = todayKey
+        publishActiveSnapshots()
+        DiagnosticLog.i(TAG, "QUEUE_CHART_DAY_RESET day=$todayKey")
+    }
+
+    /**
+     * Persists one observation per symbol and Tehran-local minute.
+     * The timestamp is read after acquiring refreshMutex, so a sampler waiting for
+     * an in-flight market cycle uses the completed cycle's actual minute.
+     */
+    suspend fun recordQueueMinute() {
         restoreReady?.await()
         refreshMutex.withLock {
-            val todayKey = WorkCalendarRepository.jalaliDateAt(nowMs).key()
-            val minute = QueueChartSamplingPolicy.minuteBucket(nowMs)
-            if (!QueueChartSamplingPolicy.shouldSample(
-                    lastQueueChartMinute?.times(QueueChartSamplingPolicy.MINUTE_MS),
-                    nowMs
-                )
-            ) return@withLock
-            lastQueueChartMinute = minute / QueueChartSamplingPolicy.MINUTE_MS
+            val sampleTimeMs = System.currentTimeMillis()
+            resetQueueChartDayLocked(sampleTimeMs)
+            val todayKey = WorkCalendarRepository.jalaliDateAt(sampleTimeMs).key()
+
             states.values.forEach { state ->
                 val lastAnalysis = state.lastCompleteCycleMs ?: return@forEach
                 if (WorkCalendarRepository.jalaliDateAt(lastAnalysis).key() != todayKey) return@forEach
-                if (!QueueChartSamplingPolicy.isObservationFromCurrentMinute(lastAnalysis, nowMs)) return@forEach
+                if (!QueueChartSamplingPolicy.shouldPersistObservation(
+                        lastQueueChartMinuteBySymbol[state.insCode],
+                        lastAnalysis,
+                        sampleTimeMs
+                    )
+                ) return@forEach
                 val result = state.result ?: return@forEach
                 val queueVolume = when (result.side) {
                     QueueSide.BUY -> result.queueVolume
@@ -322,10 +334,14 @@ object MonitorDataStore {
                 }
                 QueueChartSamplingPolicy.updateLatestMinutePoint(
                     state.queueHistory,
-                    nowMs,
+                    lastAnalysis,
                     queueVolume
                 )
-                persistState(state, persistSparkPoints = true)
+                if (archiveDatabase != null) {
+                    persistState(state, persistSparkPoints = true)
+                    lastQueueChartMinuteBySymbol[state.insCode] =
+                        QueueChartSamplingPolicy.minuteBucket(lastAnalysis)
+                }
             }
             publishActiveSnapshots()
         }

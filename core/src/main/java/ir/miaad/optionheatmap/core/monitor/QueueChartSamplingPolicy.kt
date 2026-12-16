@@ -15,6 +15,15 @@ object QueueChartSamplingPolicy {
         observationTimestampMs <= nowMs &&
             minuteBucket(observationTimestampMs) == minuteBucket(nowMs)
 
+    /** True when a completed observation can be persisted once in its Tehran-local minute. */
+    fun shouldPersistObservation(
+        lastPersistedMinute: Long?,
+        observationTimestampMs: Long,
+        nowMs: Long
+    ): Boolean =
+        isObservationFromCurrentMinute(observationTimestampMs, nowMs) &&
+            lastPersistedMinute != minuteBucket(nowMs)
+
     /**
      * Keeps one point per minute in chronological order, replacing an existing bucket
      * even when it is not currently the last point.

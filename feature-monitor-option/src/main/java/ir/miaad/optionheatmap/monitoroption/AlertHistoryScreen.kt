@@ -26,7 +26,7 @@ import java.util.TimeZone
 fun AlertHistoryScreen(entries: List<AlertEntry>, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().background(MonitorColors.Dark).padding(12.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("تاریخچه هشدارها", color = MonitorColors.TextMain, fontSize = 17.sp)
+            Text("هشدارهای امروز", color = MonitorColors.TextMain, fontSize = 17.sp)
             Button(onClick = onBack) { Text("بازگشت") }
         }
         if (entries.isEmpty()) Text("هنوز هشداری ثبت نشده است", color = MonitorColors.TextDim)

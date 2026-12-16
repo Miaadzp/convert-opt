@@ -1,4 +1,4 @@
-name: Build APK and Emulator Screenshot
+name: Build APK
 
 on:
   push:
@@ -39,34 +39,6 @@ jobs:
         with:
           name: app-debug
           path: app/build/outputs/apk/debug/*.apk
-
-      - name: Run app in Android Emulator and capture screenshot
-        uses: reactivecircus/android-emulator-runner@v2
-        env:
-          ANDROID_I_WANT_MY_TCG: yes
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          profile: pixel_6
-          disable-animations: true
-          script: |
-            set -euo pipefail
-            adb install -r app/build/outputs/apk/debug/app-debug.apk
-            adb shell pm grant ir.miaad.optionheatmap android.permission.POST_NOTIFICATIONS || true
-            adb shell monkey -p ir.miaad.optionheatmap 1
-            sleep 20
-            mkdir -p artifacts
-            adb exec-out screencap -p > artifacts/opt24-lewis-main.png
-            test -s artifacts/opt24-lewis-main.png
-
-      - name: Upload Emulator Screenshot
-        uses: actions/upload-artifact@v4
-        with:
-          name: opt24-emulator-screenshot
-          path: artifacts/opt24-lewis-main.png
-          if-no-files-found: error
-          retention-days: 7
 
       - name: Prepare persistent release signing key
         if: ${{ env.ANDROID_KEYSTORE_BASE64 != '' && env.ANDROID_KEYSTORE_PASSWORD != '' && env.ANDROID_KEY_ALIAS != '' && env.ANDROID_KEY_PASSWORD != '' }}

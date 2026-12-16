@@ -33,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -228,6 +229,7 @@ private fun RowScope.Cell(weight: Float, content: @Composable () -> Unit) {
 @Composable
 private fun MonitorRowView(row: MonitorRow, striped: Boolean, onLongPress: () -> Unit) {
     val bg = if (striped) MonitorColors.Light else MonitorColors.Dark
+    var chartInspecting by remember(row.insCode) { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().pointerInput(row.insCode) {
             awaitEachGesture {
@@ -246,7 +248,7 @@ private fun MonitorRowView(row: MonitorRow, striped: Boolean, onLongPress: () ->
                     false
                 } == null
                 if (timedOut) {
-                    onLongPress()
+                    if (!chartInspecting) onLongPress()
                     waitForUpOrCancellation()
                 }
             }
@@ -282,7 +284,13 @@ private fun MonitorRowView(row: MonitorRow, striped: Boolean, onLongPress: () ->
             Text(if (r == null) "—" else String.format(Locale.US, "x%.1f", r),
                 color = if (r != null && r >= 3.0) MonitorColors.Down else MonitorColors.TextMain, fontSize = 11.sp, maxLines = 1)
         }
-        Cell(W_SPARK) { QueueHistorySparkline(row, Modifier.fillMaxWidth().height(26.dp)) }
+        Cell(W_SPARK) {
+            QueueHistorySparkline(
+                row = row,
+                modifier = Modifier.fillMaxWidth().height(26.dp),
+                onInspectingChange = { chartInspecting = it }
+            )
+        }
     }
 }
 
@@ -312,8 +320,13 @@ private fun QueueStateView(state: QueueState) {
     }
 }
 @Composable
-private fun QueueHistorySparkline(row: MonitorRow, modifier: Modifier = Modifier) {
+private fun QueueHistorySparkline(
+    row: MonitorRow,
+    modifier: Modifier = Modifier,
+    onInspectingChange: (Boolean) -> Unit
+) {
     var selectedIndex by remember(row.insCode) { mutableStateOf<Int?>(null) }
+    val latestPoints by rememberUpdatedState(row.queueHistory)
     val density = LocalDensity.current
     val points = row.queueHistory
     val selected = selectedIndex?.let(points::getOrNull)
@@ -336,10 +349,11 @@ private fun QueueHistorySparkline(row: MonitorRow, modifier: Modifier = Modifier
 
     Box(modifier) {
         Canvas(
-            Modifier.fillMaxSize().pointerInput(points) {
+            Modifier.fillMaxSize().pointerInput(row.insCode) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    if (points.isEmpty()) {
+                    val gesturePoints = latestPoints
+                    if (gesturePoints.isEmpty()) {
                         waitForUpOrCancellation()
                         return@awaitEachGesture
                     }
@@ -359,12 +373,13 @@ private fun QueueHistorySparkline(row: MonitorRow, modifier: Modifier = Modifier
                     }
                     if (timedOut == null) {
                         fun nearestIndex(x: Float): Int {
-                            if (points.size <= 1 || size.width <= 0) return 0
+                            if (gesturePoints.size <= 1 || size.width <= 0) return 0
                             val boundedX = x.coerceIn(0f, size.width.toFloat())
-                            return (boundedX / size.width * (points.size - 1))
-                                .roundToInt().coerceIn(0, points.lastIndex)
+                            return (boundedX / size.width * (gesturePoints.size - 1))
+                                .roundToInt().coerceIn(0, gesturePoints.lastIndex)
                         }
                         selectedIndex = nearestIndex(down.position.x)
+                        onInspectingChange(true)
                         var previousPosition = down.position
                         var tracking = true
                         while (tracking) {
@@ -372,13 +387,15 @@ private fun QueueHistorySparkline(row: MonitorRow, modifier: Modifier = Modifier
                             val change = event.changes.firstOrNull { it.id == down.id }
                             if (change == null || !change.pressed) {
                                 selectedIndex = null
+                                onInspectingChange(false)
                                 tracking = false
                             } else {
-                                val dx = change.position.x - previousPosition.x
-                                val dy = change.position.y - previousPosition.y
-                                if (abs(dy) > viewConfiguration.touchSlop && abs(dy) > abs(dx)) {
+                                val totalDx = change.position.x - down.position.x
+                                val totalDy = change.position.y - down.position.y
+                                if (abs(totalDy) > viewConfiguration.touchSlop && abs(totalDy) > abs(totalDx)) {
                                     // A vertical drag belongs to the LazyColumn scroll gesture.
                                     selectedIndex = null
+                                    onInspectingChange(false)
                                     tracking = false
                                 } else {
                                     selectedIndex = nearestIndex(change.position.x)

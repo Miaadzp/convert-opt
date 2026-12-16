@@ -775,6 +775,8 @@ class DataSyncService : Service() {
         // observes this state and queues a restart, or observes the inactive state below.
         synchronized(lifecycleLock) { serviceStopping = true }
         pollingJob?.cancel()
+        queueChartJob?.cancel()
+        queueChartJob = null
         calendarRefreshJob?.cancel()
         calendarRefreshJob = null
         monitoringWatcherJob?.cancel()

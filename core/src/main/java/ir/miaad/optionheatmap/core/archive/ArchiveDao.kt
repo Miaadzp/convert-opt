@@ -350,4 +350,26 @@ interface ArchiveDao {
     @Query("DELETE FROM monitor_symbol_alerts WHERE ins_code = :insCode")
     suspend fun deleteMonitorSymbolAlerts(insCode: String)
 
+    @Query("DELETE FROM monitor_symbol_spark_points")
+    suspend fun deleteAllMonitorSymbolSparkPoints()
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAlertHistory(entities: List<MonitorAlertHistoryEntity>)
+
+    @Query("SELECT * FROM monitor_alert_history ORDER BY timestamp_ms DESC, id DESC")
+    suspend fun getAlertHistory(): List<MonitorAlertHistoryEntity>
+
+    @Query("SELECT COUNT(*) FROM monitor_alert_history")
+    suspend fun countAlertHistory(): Long
+
+    @Query("""
+        SELECT day_key, gregorian_epoch_day FROM monitor_alert_history
+        GROUP BY day_key, gregorian_epoch_day
+        ORDER BY gregorian_epoch_day DESC, day_key DESC
+    """)
+    suspend fun getAlertHistoryDays(): List<AlertHistoryDay>
+
+    @Query("DELETE FROM monitor_alert_history WHERE day_key IN (:dayKeys)")
+    suspend fun deleteAlertHistoryDays(dayKeys: List<String>)
+
 }

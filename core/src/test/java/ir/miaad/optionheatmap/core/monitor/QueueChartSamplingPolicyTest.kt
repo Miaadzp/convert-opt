@@ -39,6 +39,49 @@ class QueueChartSamplingPolicyTest {
     }
 
     @Test
+    fun persistenceRejectsAnObservationFromThePreviousMinute() {
+        assertFalse(
+            QueueChartSamplingPolicy.isObservationFromCurrentMinute(59_999L, 60_001L)
+        )
+        assertTrue(
+            QueueChartSamplingPolicy.isObservationFromCurrentMinute(60_000L, 60_001L)
+        )
+        assertFalse(
+            QueueChartSamplingPolicy.isObservationFromCurrentMinute(60_002L, 60_001L)
+        )
+    }
+
+    @Test
+    fun outOfOrderUpdatesKeepPointsSortedAndUnique() {
+        val points = mutableListOf(0L to 1.0, 120_000L to 3.0)
+
+        QueueChartSamplingPolicy.updateLatestMinutePoint(points, 60_001L, 2.0)
+        QueueChartSamplingPolicy.updateLatestMinutePoint(points, 60_500L, 2.5)
+
+        assertEquals(
+            listOf(0L to 1.0, 60_000L to 2.5, 120_000L to 3.0),
+            points
+        )
+    }
+
+    @Test
+    fun updateRemovesExistingDuplicateMinuteBuckets() {
+        val points = mutableListOf(
+            0L to 1.0,
+            60_000L to 2.0,
+            60_500L to 2.2,
+            120_000L to 3.0
+        )
+
+        QueueChartSamplingPolicy.updateLatestMinutePoint(points, 60_900L, 2.9)
+
+        assertEquals(
+            listOf(0L to 1.0, 60_000L to 2.9, 120_000L to 3.0),
+            points
+        )
+    }
+
+    @Test
     fun liveUpdatesKeepTheDailyPointCapacity() {
         val points = MutableList(QueueChartSamplingPolicy.MAX_POINTS_PER_DAY) { index ->
             index * QueueChartSamplingPolicy.MINUTE_MS to index.toDouble()

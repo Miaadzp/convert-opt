@@ -311,7 +311,7 @@ object MonitorDataStore {
             states.values.forEach { state ->
                 val lastAnalysis = state.lastCompleteCycleMs ?: return@forEach
                 if (WorkCalendarRepository.jalaliDateAt(lastAnalysis).key() != todayKey) return@forEach
-                if (nowMs - lastAnalysis !in 0L until QueueChartSamplingPolicy.MINUTE_MS) return@forEach
+                if (!QueueChartSamplingPolicy.isObservationFromCurrentMinute(lastAnalysis, nowMs)) return@forEach
                 val queueVolume = state.result?.queueVolume ?: return@forEach
                 QueueChartSamplingPolicy.updateLatestMinutePoint(
                     state.queueHistory,

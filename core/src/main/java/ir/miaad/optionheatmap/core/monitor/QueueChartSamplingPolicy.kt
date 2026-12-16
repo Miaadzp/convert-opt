@@ -10,21 +10,37 @@ object QueueChartSamplingPolicy {
     fun shouldSample(lastSampleMinute: Long?, timestampMs: Long): Boolean =
         lastSampleMinute != minuteBucket(timestampMs)
 
-    /** Updates the current minute's tail, appending only when the minute changes. */
+    /** True only when the successful observation belongs to the minute being persisted. */
+    fun isObservationFromCurrentMinute(observationTimestampMs: Long, nowMs: Long): Boolean =
+        observationTimestampMs <= nowMs &&
+            minuteBucket(observationTimestampMs) == minuteBucket(nowMs)
+
+    /**
+     * Keeps one point per minute in chronological order, replacing an existing bucket
+     * even when it is not currently the last point.
+     */
     fun updateLatestMinutePoint(
         points: MutableList<Pair<Long, Double>>,
         timestampMs: Long,
         queueVolume: Double
     ) {
         val minute = minuteBucket(timestampMs)
-        if (points.lastOrNull()?.first == minute) {
-            points[points.lastIndex] = minute to queueVolume
+        val normalized = points
+            .groupBy { minuteBucket(it.first) }
+            .map { (bucket, entries) -> bucket to entries.last().second }
+            .toMutableList()
+
+        val existingIndex = normalized.indexOfFirst { it.first == minute }
+        if (existingIndex >= 0) {
+            normalized[existingIndex] = minute to queueVolume
         } else {
-            points.add(minute to queueVolume)
+            normalized.add(minute to queueVolume)
         }
-        while (points.size > MAX_POINTS_PER_DAY) {
-            points.removeAt(0)
-        }
+
+        normalized.sortBy { it.first }
+        val retained = normalized.takeLast(MAX_POINTS_PER_DAY)
+        points.clear()
+        points.addAll(retained)
     }
 
     fun shouldReset(currentDateKey: String?, newDateKey: String): Boolean =

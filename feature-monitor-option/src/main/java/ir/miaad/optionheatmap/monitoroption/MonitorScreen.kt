@@ -387,17 +387,10 @@ private fun QueueHistorySparkline(
                                 onInspectingChange(false)
                                 tracking = false
                             } else {
-                                val totalDx = change.position.x - down.position.x
-                                val totalDy = change.position.y - down.position.y
-                                if (abs(totalDy) > viewConfiguration.touchSlop && abs(totalDy) > abs(totalDx)) {
-                                    // A vertical drag belongs to the LazyColumn scroll gesture.
-                                    selectedIndex = null
-                                    onInspectingChange(false)
-                                    tracking = false
-                                } else {
-                                    selectedIndex = nearestIndex(change.position.x)
-                                    change.consume()
-                                }
+                                // Keep inspection active for every movement direction and even
+                                // when the pointer leaves the chart; only pointer-up closes it.
+                                selectedIndex = nearestIndex(change.position.x)
+                                change.consume()
                             }
                         }
                     }
@@ -435,7 +428,7 @@ private fun QueueHistorySparkline(
             val changeText = deltaPct?.let { String.format(Locale.US, "%+.1f%%", it) } ?: "—"
             Popup(
                 alignment = Alignment.TopStart,
-                offset = IntOffset(with(density) { (-218).dp.roundToPx() }, with(density) { 8.dp.roundToPx() }),
+                offset = IntOffset(with(density) { (-218).dp.roundToPx() }, with(density) { (-92).dp.roundToPx() }),
                 properties = PopupProperties(focusable = false)
             ) {
                 Column(

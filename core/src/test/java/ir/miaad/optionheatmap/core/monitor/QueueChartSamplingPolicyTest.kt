@@ -19,6 +19,46 @@ class QueueChartSamplingPolicyTest {
     }
 
     @Test
+    fun liveUpdatesReplaceTheCurrentMinutePoint() {
+        val points = mutableListOf(0L to 1.0)
+
+        QueueChartSamplingPolicy.updateLatestMinutePoint(points, 60_001L, 2.0)
+        QueueChartSamplingPolicy.updateLatestMinutePoint(points, 70_000L, 3.0)
+
+        assertEquals(listOf(0L to 1.0, 60_000L to 3.0), points)
+    }
+
+    @Test
+    fun liveUpdatesAppendOnlyWhenTheMinuteChanges() {
+        val points = mutableListOf<Pair<Long, Double>>()
+
+        QueueChartSamplingPolicy.updateLatestMinutePoint(points, 119_999L, 2.0)
+        QueueChartSamplingPolicy.updateLatestMinutePoint(points, 120_000L, 3.0)
+
+        assertEquals(listOf(60_000L to 2.0, 120_000L to 3.0), points)
+    }
+
+    @Test
+    fun liveUpdatesKeepTheDailyPointCapacity() {
+        val points = MutableList(QueueChartSamplingPolicy.MAX_POINTS_PER_DAY) { index ->
+            index * QueueChartSamplingPolicy.MINUTE_MS to index.toDouble()
+        }
+
+        QueueChartSamplingPolicy.updateLatestMinutePoint(
+            points,
+            QueueChartSamplingPolicy.MAX_POINTS_PER_DAY * QueueChartSamplingPolicy.MINUTE_MS,
+            9.0
+        )
+
+        assertEquals(QueueChartSamplingPolicy.MAX_POINTS_PER_DAY, points.size)
+        assertEquals(QueueChartSamplingPolicy.MINUTE_MS, points.first().first)
+        assertEquals(
+            QueueChartSamplingPolicy.MAX_POINTS_PER_DAY * QueueChartSamplingPolicy.MINUTE_MS,
+            points.last().first
+        )
+    }
+
+    @Test
     fun chartCapacityCoversOneCalendarDayAtOnePointPerMinute() {
         assertEquals(1_440, QueueChartSamplingPolicy.MAX_POINTS_PER_DAY)
     }

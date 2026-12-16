@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
 import ir.miaad.optionheatmap.core.notifications.AlertNotificationManager
 import ir.miaad.optionheatmap.core.settings.AppSettings
 import ir.miaad.optionheatmap.core.settings.SettingsRepository
@@ -54,6 +55,7 @@ import ir.miaad.optionheatmap.core.service.DataSyncService
 import ir.miaad.optionheatmap.monitoroption.AlertHistoryScreen
 import ir.miaad.optionheatmap.core.monitor.DataFreshness
 import ir.miaad.optionheatmap.core.monitor.MonitorDataStore
+import ir.miaad.optionheatmap.core.calendar.WorkCalendarRepository
 import ir.miaad.optionheatmap.core.monitor.MonitorSymbolSnapshot
 import ir.miaad.optionheatmap.core.monitor.QueueSide
 import ir.miaad.optionheatmap.monitoroption.MonitorColors
@@ -109,6 +111,17 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
     val watchlist by WatchlistRepository.items.collectAsStateWithLifecycle()
     val notificationStatus = remember(context, appResumed) { AlertNotificationManager.status(context) }
     val rows = remember(snapshots) { snapshots.map { it.toMonitorRow() } }
+    var currentJalaliDateKey by remember { mutableStateOf(WorkCalendarRepository.currentJalaliDate().key()) }
+    val todayHistory = remember(history, currentJalaliDateKey) {
+        history.filter { WorkCalendarRepository.jalaliDateAt(it.alert.timeMs).key() == currentJalaliDateKey }
+    }
+
+    LaunchedEffect(appResumed) {
+        while (appResumed) {
+            currentJalaliDateKey = WorkCalendarRepository.currentJalaliDate().key()
+            delay(30_000L)
+        }
+    }
 
     LaunchedEffect(appResumed) {
         DiagnosticLog.i(DIAG_TAG, "APP_LIFECYCLE resumed=$appResumed")
@@ -181,7 +194,7 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
                                 },
                                 onClose = { settingsOpen = false }
                             )
-                            historyOpen -> AlertHistoryScreen(entries = history, onBack = { historyOpen = false })
+                            historyOpen -> AlertHistoryScreen(entries = todayHistory, onBack = { historyOpen = false })
                             watchlistOpen -> WatchlistScreen(items = watchlist, onClose = { watchlistOpen = false })
                             tab == 0 -> MonitorScreen(
                                 rows = rows,

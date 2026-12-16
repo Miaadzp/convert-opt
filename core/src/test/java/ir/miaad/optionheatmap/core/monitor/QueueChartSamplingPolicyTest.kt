@@ -22,4 +22,10 @@ class QueueChartSamplingPolicyTest {
     fun chartCapacityCoversOneCalendarDayAtOnePointPerMinute() {
         assertEquals(1_440, QueueChartSamplingPolicy.MAX_POINTS_PER_DAY)
     }
+
+    @Test
+    fun chartResetsOnlyWhenTehranDateKeyChanges() {
+        assertFalse(QueueChartSamplingPolicy.shouldReset("1405/01/02", "1405/01/02"))
+        assertTrue(QueueChartSamplingPolicy.shouldReset("1405/01/02", "1405/01/03"))
+    }
 }

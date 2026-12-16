@@ -280,20 +280,27 @@ object MonitorDataStore {
         }
     }
 
-    /** Records at most one latest queue observation per Tehran-local minute. */
-    suspend fun recordQueueMinute(nowMs: Long = System.currentTimeMillis()) {
+    /** Clears the active chart at Tehran midnight, even while market monitoring is stopped. */
+    suspend fun resetQueueChartDayIfNeeded(nowMs: Long = System.currentTimeMillis()) {
         restoreReady?.await()
         refreshMutex.withLock {
             val todayKey = WorkCalendarRepository.jalaliDateAt(nowMs).key()
-            val database = archiveDatabase
-            if (QueueChartSamplingPolicy.shouldReset(queueChartDateKey, todayKey)) {
-                states.values.forEach { it.queueHistory.clear() }
-                lastQueueChartMinute = null
-                queueChartDateKey = todayKey
-                if (database != null) database.archiveDao().deleteAllMonitorSymbolSparkPoints()
-                publishActiveSnapshots()
-                DiagnosticLog.i(TAG, "QUEUE_CHART_DAY_RESET day=$todayKey")
-            }
+            if (!QueueChartSamplingPolicy.shouldReset(queueChartDateKey, todayKey)) return@withLock
+            states.values.forEach { it.queueHistory.clear() }
+            lastQueueChartMinute = null
+            queueChartDateKey = todayKey
+            archiveDatabase?.archiveDao()?.deleteAllMonitorSymbolSparkPoints()
+            publishActiveSnapshots()
+            DiagnosticLog.i(TAG, "QUEUE_CHART_DAY_RESET day=$todayKey")
+        }
+    }
+
+    /** Records at most one latest queue observation per Tehran-local minute. */
+    suspend fun recordQueueMinute(nowMs: Long = System.currentTimeMillis()) {
+        resetQueueChartDayIfNeeded(nowMs)
+        restoreReady?.await()
+        refreshMutex.withLock {
+            val todayKey = WorkCalendarRepository.jalaliDateAt(nowMs).key()
             val minute = QueueChartSamplingPolicy.minuteBucket(nowMs)
             if (!QueueChartSamplingPolicy.shouldSample(
                     lastQueueChartMinute?.times(QueueChartSamplingPolicy.MINUTE_MS),

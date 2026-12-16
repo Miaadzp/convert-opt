@@ -108,6 +108,8 @@ object MonitorDataStore {
     private val restoredData = HashMap<String, RestoredMonitorData>()
     @Volatile private var archiveDatabase: ArchiveDatabase? = null
     @Volatile private var restoreScheduled = false
+    @Volatile private var queueChartDateKey: String? = null
+    @Volatile private var lastQueueChartMinute: Long? = null
 
     fun initialize(context: Context) {
         MarketCycleStore.initialize(context)
@@ -121,6 +123,7 @@ object MonitorDataStore {
             return
         }
         archiveDatabase = database
+        queueChartDateKey = WorkCalendarRepository.currentJalaliDate().key()
         val ready = synchronized(this) {
             if (restoreScheduled) return
             restoreScheduled = true
@@ -146,13 +149,25 @@ object MonitorDataStore {
         try {
             refreshMutex.withLock {
                 val dao = database.archiveDao()
+                val todayKey = WorkCalendarRepository.currentJalaliDate().key()
+                val restoredPoints = mutableListOf<MonitorSymbolSparkPointEntity>()
                 dao.getAllMonitorSymbolSnapshots().forEach { snapshot ->
+                    val todayPoints = dao.getMonitorSymbolSparkPoints(snapshot.insCode).filter {
+                        WorkCalendarRepository.jalaliDateAt(it.timestampMs).key() == todayKey
+                    }
+                    restoredPoints.addAll(todayPoints)
                     restoredData[snapshot.insCode] = RestoredMonitorData(
                         snapshot = snapshot,
-                        sparkPoints = dao.getMonitorSymbolSparkPoints(snapshot.insCode),
+                        sparkPoints = todayPoints,
                         alerts = dao.getMonitorSymbolAlerts(snapshot.insCode)
                     )
                 }
+                database.withTransaction {
+                    dao.deleteAllMonitorSymbolSparkPoints()
+                    if (restoredPoints.isNotEmpty()) dao.insertMonitorSymbolSparkPoints(restoredPoints)
+                }
+                lastQueueChartMinute = restoredPoints.maxOfOrNull { it.timestampMs / QueueChartSamplingPolicy.MINUTE_MS }
+                queueChartDateKey = todayKey
                 synchronizeWatchlistLocked()
                 publishActiveSnapshots()
                 DiagnosticLog.i(TAG, "SNAPSHOT_RESTORED active=${mutableSnapshots.value.size}")
@@ -265,6 +280,41 @@ object MonitorDataStore {
         }
     }
 
+    /** Records at most one latest queue observation per Tehran-local minute. */
+    suspend fun recordQueueMinute(nowMs: Long = System.currentTimeMillis()) {
+        restoreReady?.await()
+        refreshMutex.withLock {
+            val todayKey = WorkCalendarRepository.jalaliDateAt(nowMs).key()
+            val database = archiveDatabase
+            if (queueChartDateKey != todayKey) {
+                states.values.forEach { it.queueHistory.clear() }
+                lastQueueChartMinute = null
+                queueChartDateKey = todayKey
+                if (database != null) database.archiveDao().deleteAllMonitorSymbolSparkPoints()
+                publishActiveSnapshots()
+                DiagnosticLog.i(TAG, "QUEUE_CHART_DAY_RESET day=$todayKey")
+            }
+            val minute = QueueChartSamplingPolicy.minuteBucket(nowMs)
+            if (!QueueChartSamplingPolicy.shouldSample(
+                    lastQueueChartMinute?.times(QueueChartSamplingPolicy.MINUTE_MS),
+                    nowMs
+                )
+            ) return@withLock
+            lastQueueChartMinute = minute / QueueChartSamplingPolicy.MINUTE_MS
+            states.values.forEach { state ->
+                val lastAnalysis = state.lastCompleteCycleMs ?: return@forEach
+                if (WorkCalendarRepository.jalaliDateAt(lastAnalysis).key() != todayKey) return@forEach
+                val queueVolume = state.result?.queueVolume ?: return@forEach
+                state.queueHistory.add(minute to queueVolume)
+                while (state.queueHistory.size > QueueChartSamplingPolicy.MAX_POINTS_PER_DAY) {
+                    state.queueHistory.removeAt(0)
+                }
+                persistState(state)
+            }
+            publishActiveSnapshots()
+        }
+    }
+
     private suspend fun refreshSymbol(
         state: MutableSymbolState,
         cycleId: String,
@@ -363,8 +413,7 @@ object MonitorDataStore {
         val output = monitors.getValue(insCode).process(input)
         state.result = output
         state.lastCompleteCycleMs = now
-        state.queueHistory.add(now to output.queueVolume)
-        while (state.queueHistory.size > 225) state.queueHistory.removeAt(0)
+        // Queue history is sampled by the independent one-minute chart job.
         if (WatchlistRepository.isActive(insCode) && SettingsRepository.settings.first().monitoringEnabled) {
             AlertCenter.publish(output.alerts, insCode)
         }
@@ -567,7 +616,7 @@ object MonitorDataStore {
             level5BidQty = l5?.bidQty, level5BidOrderCount = l5?.bidOrderCount, level5AskPrice = l5?.askPrice,
             level5AskQty = l5?.askQty, level5AskOrderCount = l5?.askOrderCount
         )
-        val sparkRows = state.queueHistory.takeLast(225).map { (timestamp, queue) ->
+        val sparkRows = state.queueHistory.takeLast(QueueChartSamplingPolicy.MAX_POINTS_PER_DAY).map { (timestamp, queue) ->
             MonitorSymbolSparkPointEntity(state.insCode, timestamp, queue)
         }
         val alertRows = result?.alerts.orEmpty().map { alert ->

@@ -58,6 +58,7 @@ import ir.miaad.optionheatmap.core.monitor.MonitorSymbolSnapshot
 import ir.miaad.optionheatmap.core.monitor.QueueSide
 import ir.miaad.optionheatmap.monitoroption.MonitorColors
 import ir.miaad.optionheatmap.monitoroption.MonitorRow
+import ir.miaad.optionheatmap.monitoroption.QueueChartPoint
 import ir.miaad.optionheatmap.monitoroption.MonitorScreen
 import ir.miaad.optionheatmap.flowsmart.FlowOrderScreen
 import ir.miaad.optionheatmap.flowsmart.OrderFlowViewMode
@@ -65,6 +66,7 @@ import ir.miaad.optionheatmap.flowsmart.SmartMoneyViewMode
 import ir.miaad.optionheatmap.flowsmart.SmartMoneyTableScreen
 import ir.miaad.optionheatmap.monitoroption.QueueState
 import ir.miaad.optionheatmap.ui.components.CompactTsetmcStatusBar
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -109,6 +111,13 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
     val watchlist by WatchlistRepository.items.collectAsStateWithLifecycle()
     val notificationStatus = remember(context, appResumed) { AlertNotificationManager.status(context) }
     val rows = remember(snapshots) { snapshots.map { it.toMonitorRow() } }
+
+    LaunchedEffect(appResumed) {
+        while (appResumed) {
+            MonitorDataStore.resetQueueChartDayIfNeeded()
+            delay(30_000L)
+        }
+    }
 
     LaunchedEffect(appResumed) {
         DiagnosticLog.i(DIAG_TAG, "APP_LIFECYCLE resumed=$appResumed")
@@ -285,6 +294,9 @@ private fun MonitorSymbolSnapshot.toMonitorRow(): MonitorRow {
         volumeRatio = result?.volumeMultiple,
         tradable = tradable,
         spark = spark,
+        queueHistory = queueHistory.map { (timestampMs, queueVolume) ->
+            QueueChartPoint(timestampMs, queueVolume)
+        },
         healthText = health,
         lastUpdateText = time
     )

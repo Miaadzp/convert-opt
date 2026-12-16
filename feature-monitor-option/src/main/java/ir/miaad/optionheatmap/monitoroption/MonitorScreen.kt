@@ -19,6 +19,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -29,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +45,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.withTimeoutOrNull
+import ir.miaad.optionheatmap.core.calendar.WorkCalendarRepository
+import java.time.format.DateTimeFormatter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -47,6 +54,7 @@ import androidx.compose.ui.unit.sp
 import ir.miaad.optionheatmap.core.alerts.AlertEntry
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 object MonitorColors {
     val Dark = Color(0xFF1F2630)
@@ -62,6 +70,11 @@ object MonitorColors {
 
 enum class QueueState { BUY, SELL, NONE }
 
+data class QueueChartPoint(
+    val timestampMs: Long,
+    val queueVolume: Double
+)
+
 data class MonitorRow(
     val symbol: String,
     val insCode: String = "",
@@ -73,11 +86,11 @@ data class MonitorRow(
     val volumeRatio: Double?,
     val tradable: Boolean?,
     val spark: List<Float>,
+    val queueHistory: List<QueueChartPoint> = emptyList(),
     val healthText: String = "",
     val lastUpdateText: String = ""
 )
 
-private const val TOTAL_SLOTS = 225
 private fun fmtPrice(v: Long): String = String.format(Locale.US, "%,d", v)
 private fun fmtShort(n: Double): String = when {
     n >= 1e9 -> String.format(Locale.US, "%.2fB", n / 1e9)
@@ -214,6 +227,7 @@ private fun RowScope.Cell(weight: Float, content: @Composable () -> Unit) {
 @Composable
 private fun MonitorRowView(row: MonitorRow, striped: Boolean, onLongPress: () -> Unit) {
     val bg = if (striped) MonitorColors.Light else MonitorColors.Dark
+    var chartInspecting by remember(row.insCode) { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().pointerInput(row.insCode) {
             awaitEachGesture {
@@ -232,7 +246,7 @@ private fun MonitorRowView(row: MonitorRow, striped: Boolean, onLongPress: () ->
                     false
                 } == null
                 if (timedOut) {
-                    onLongPress()
+                    if (!chartInspecting) onLongPress()
                     waitForUpOrCancellation()
                 }
             }
@@ -268,7 +282,13 @@ private fun MonitorRowView(row: MonitorRow, striped: Boolean, onLongPress: () ->
             Text(if (r == null) "—" else String.format(Locale.US, "x%.1f", r),
                 color = if (r != null && r >= 3.0) MonitorColors.Down else MonitorColors.TextMain, fontSize = 11.sp, maxLines = 1)
         }
-        Cell(W_SPARK) { Sparkline(row.spark, Modifier.fillMaxWidth().height(26.dp)) }
+        Cell(W_SPARK) {
+            QueueHistorySparkline(
+                row = row,
+                modifier = Modifier.fillMaxWidth().height(26.dp),
+                onInspectingChange = { chartInspecting = it }
+            )
+        }
     }
 }
 
@@ -298,17 +318,163 @@ private fun QueueStateView(state: QueueState) {
     }
 }
 @Composable
-private fun Sparkline(values: List<Float>, modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        val w = size.width; val h = size.height
-        drawLine(Color(0x33FFFFFF), Offset(0f, h), Offset(w, h), strokeWidth = 1f)
-        if (values.size < 2) return@Canvas
-        val path = Path()
-        values.forEachIndexed { i, value ->
-            val x = w * i / (TOTAL_SLOTS - 1)
-            val y = h - value.coerceIn(0f, 1f) * (h - 2f) - 1f
-            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+private fun QueueHistorySparkline(
+    row: MonitorRow,
+    modifier: Modifier = Modifier,
+    onInspectingChange: (Boolean) -> Unit
+) {
+    var selectedIndex by remember(row.insCode) { mutableStateOf<Int?>(null) }
+    val latestPoints by rememberUpdatedState(row.queueHistory)
+    val density = LocalDensity.current
+    val points = row.queueHistory
+    val selected = selectedIndex?.let(points::getOrNull)
+    val previous = selectedIndex?.let { points.getOrNull(it - 1) }
+    val selectedMagnitude = selected?.queueVolume?.let(::abs)
+    val previousMagnitude = previous?.queueVolume?.let(::abs)
+    val deltaPct = if (selectedMagnitude != null && previousMagnitude != null && previousMagnitude != 0.0) {
+        (selectedMagnitude - previousMagnitude) / previousMagnitude * 100.0
+    } else null
+    val status = when {
+        deltaPct == null -> "—"
+        deltaPct > 0.005 -> "افزایشی"
+        deltaPct < -0.005 -> "کاهشی"
+        else -> "بدون تغییر"
+    }
+    val statusColor = when {
+        deltaPct == null -> MonitorColors.TextDim
+        deltaPct > 0.005 -> MonitorColors.Up
+        deltaPct < -0.005 -> MonitorColors.Down
+        else -> MonitorColors.TextDim
+    }
+
+    Box(modifier) {
+        Canvas(
+            Modifier.fillMaxSize().pointerInput(row.insCode) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val gesturePoints = latestPoints
+                    if (gesturePoints.isEmpty()) {
+                        waitForUpOrCancellation()
+                        return@awaitEachGesture
+                    }
+                    val timedOut = withTimeoutOrNull(250L) {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id }
+                                ?: return@withTimeoutOrNull false
+                            if (!change.pressed) return@withTimeoutOrNull false
+                            val dx = change.position.x - down.position.x
+                            val dy = change.position.y - down.position.y
+                            if (dx * dx + dy * dy > viewConfiguration.touchSlop * viewConfiguration.touchSlop) {
+                                return@withTimeoutOrNull false
+                            }
+                        }
+                        false
+                    }
+                    if (timedOut == null) {
+                        fun nearestIndex(x: Float): Int {
+                            if (gesturePoints.size <= 1 || size.width <= 0) return 0
+                            val chartStartX = size.width * 0.02f
+                            val chartWidth = size.width - chartStartX
+                            val boundedX = (x - chartStartX).coerceIn(0f, chartWidth)
+                            return (boundedX / chartWidth * (gesturePoints.size - 1))
+                                .roundToInt().coerceIn(0, gesturePoints.lastIndex)
+                        }
+                        selectedIndex = nearestIndex(down.position.x)
+                        onInspectingChange(true)
+                        var tracking = true
+                        while (tracking) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id }
+                            if (change == null || !change.pressed) {
+                                selectedIndex = null
+                                onInspectingChange(false)
+                                tracking = false
+                            } else {
+                                selectedIndex = nearestIndex(change.position.x)
+                                change.consume()
+                            }
+                        }
+                    }
+                }
+            }
+        ) {
+            val w = size.width
+            val h = size.height
+            val chartStartX = w * 0.02f
+            val chartWidth = w - chartStartX
+            val centerY = h / 2f
+            val verticalRoom = (h / 2f - 2f).coerceAtLeast(1f)
+            val maxMagnitude = points.maxOfOrNull { abs(it.queueVolume) } ?: 0.0
+            drawLine(MonitorColors.TextDim.copy(alpha = 0.55f), Offset(chartStartX, centerY), Offset(w, centerY), strokeWidth = 1f)
+
+            if (points.size >= 2 && maxMagnitude > 0.0) {
+                val coordinates = points.mapIndexed { index, point ->
+                    val x = chartStartX + chartWidth * index / (points.size - 1)
+                    val normalized = (point.queueVolume / maxMagnitude).toFloat().coerceIn(-1f, 1f)
+                    Offset(x, centerY - normalized * verticalRoom)
+                }
+
+                for (i in 0 until coordinates.lastIndex) {
+                    val first = coordinates[i]
+                    val second = coordinates[i + 1]
+                    val sampleSide = points[i].queueVolume + points[i + 1].queueVolume
+                    val color = when {
+                        sampleSide > 0.0 -> MonitorColors.Up
+                        sampleSide < 0.0 -> MonitorColors.Down
+                        else -> MonitorColors.TextDim
+                    }
+                    val area = Path().apply {
+                        moveTo(first.x, centerY)
+                        lineTo(first.x, first.y)
+                        lineTo(second.x, second.y)
+                        lineTo(second.x, centerY)
+                        close()
+                    }
+                    drawPath(area, color.copy(alpha = 0.18f))
+                    drawLine(color, first, second, strokeWidth = 2.2f, cap = StrokeCap.Round)
+                }
+            }
+
+            val index = selectedIndex
+            if (index != null && points.isNotEmpty()) {
+                val x = if (points.size <= 1) chartStartX + chartWidth / 2f else chartStartX + chartWidth * index / (points.size - 1)
+                val value = points[index].queueVolume
+                val y = if (maxMagnitude <= 0.0) centerY
+                    else centerY - (value / maxMagnitude).toFloat().coerceIn(-1f, 1f) * verticalRoom
+                drawLine(MonitorColors.Accent, Offset(x, 0f), Offset(x, h), strokeWidth = 1.5f)
+                drawCircle(MonitorColors.Accent, radius = 3.5f, center = Offset(x, y))
+            }
         }
-        drawPath(path, MonitorColors.Spark, style = Stroke(width = 2f, cap = StrokeCap.Round))
+
+        if (selected != null) {
+            val jalali = WorkCalendarRepository.jalaliDateAt(selected.timestampMs)
+            val dateText = jalali.key()
+            val timeText = WorkCalendarRepository.tehranDateTimeAt(selected.timestampMs)
+                .format(DateTimeFormatter.ofPattern("HH:mm:ss", Locale.US))
+            val volumeText = String.format(Locale.US, "%,.0f", abs(selected.queueVolume))
+            val changeText = deltaPct?.let { String.format(Locale.US, "%+.1f%%", it) } ?: "—"
+            Popup(
+                alignment = Alignment.TopStart,
+                offset = IntOffset(with(density) { (-218).dp.roundToPx() }, with(density) { (-92).dp.roundToPx() }),
+                properties = PopupProperties(focusable = false)
+            ) {
+                Column(
+                    Modifier.width(210.dp).clip(RoundedCornerShape(8.dp))
+                        .background(MonitorColors.Light).padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text("تاریخ: $dateText", color = MonitorColors.TextMain, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("ساعت: $timeText", color = MonitorColors.TextMain, fontSize = 11.sp)
+                    Spacer(Modifier.fillMaxWidth().height(1.dp).background(MonitorColors.Neutral))
+                    Text("حجم صف: $volumeText", color = MonitorColors.TextMain, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("تغییر نسبت به نقطه قبل: ", color = MonitorColors.TextDim, fontSize = 10.sp)
+                        Text(changeText, color = statusColor, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Text("وضعیت: $status", color = statusColor, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
     }
 }

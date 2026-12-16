@@ -2,6 +2,13 @@ package ir.miaad.optionheatmap.core.alerts
 
 import android.content.Context
 import android.os.SystemClock
+import androidx.room.withTransaction
+import ir.miaad.optionheatmap.core.archive.ArchiveDatabase
+import ir.miaad.optionheatmap.core.archive.MonitorAlertHistoryEntity
+import ir.miaad.optionheatmap.core.calendar.WorkCalendarRepository
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import ir.miaad.optionheatmap.core.monitor.Alert
 import ir.miaad.optionheatmap.core.monitor.AlertKind
 import ir.miaad.optionheatmap.core.monitor.AlertCode
@@ -33,7 +40,6 @@ data class AlertEntry(
 
 object AlertCenter {
     private const val MAX_VISIBLE = 5
-    private const val MAX_HISTORY = 300
     private const val MAX_PROCESSED_IDS = 3000
     private const val DISPLAY_DURATION_MS = 10_000L
     private const val PREFS = "option_heatmap_alert_history"
@@ -44,6 +50,8 @@ object AlertCenter {
     private val remainingMs = mutableMapOf<String, Long>()
     private val startedAt = mutableMapOf<String, Long>()
     private val notificationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val historyMutex = Mutex()
+    private val historyReady = CompletableDeferred<Unit>()
     private val processedIds = LinkedHashSet<String>()
     private var appContext: Context? = null
     private var preferences: android.content.SharedPreferences? = null
@@ -60,24 +68,7 @@ object AlertCenter {
         preferences = appContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         AlertFeedbackManager.initialize(context)
         AlertNotificationManager.createChannel(context)
-        val raw = preferences?.getString(KEY, null)
-        if (!raw.isNullOrBlank()) {
-            runCatching {
-                val array = JSONArray(raw)
-                val restored = buildList {
-                    for (i in 0 until array.length()) {
-                        val o = array.optJSONObject(i) ?: continue
-                        val kind = runCatching { AlertKind.valueOf(o.optString("kind")) }.getOrNull() ?: continue
-                        val text = o.optString("text")
-                        val code = AlertCode.fromValue(o.optString("code"))
-                            ?: AlertCatalog.legacyCode(kind, text)
-                        val alert = Alert(o.optLong("time"), o.optString("symbol"), kind, text, code)
-                        add(AlertEntry(o.optString("id"), alert, stableId(alert)))
-                    }
-                }.take(MAX_HISTORY)
-                historyState.value = restored
-            }.onFailure { DiagnosticLog.e("OH-Alerts", "ALERT_HISTORY_RESTORE_FAILED", it) }
-        }
+        val legacyEntries = readLegacyHistory()
         val processedRaw = preferences?.getString(PROCESSED_KEY, null)
         if (!processedRaw.isNullOrBlank()) {
             runCatching {
@@ -88,6 +79,46 @@ object AlertCenter {
                 }
             }.onFailure { DiagnosticLog.e("OH-Alerts", "ALERT_PROCESSED_IDS_RESTORE_FAILED", it) }
         }
+        notificationScope.launch {
+            try {
+                historyMutex.withLock {
+                    val database = ArchiveDatabase.getInstance(context.applicationContext)
+                    val dao = database.archiveDao()
+                    database.withTransaction {
+                        if (dao.countAlertHistory() == 0L && legacyEntries.isNotEmpty()) {
+                            dao.insertAlertHistory(legacyEntries.map(::toHistoryEntity))
+                        }
+                        val expired = AlertHistoryRetentionPolicy.expiredDays(dao.getAlertHistoryDays())
+                        if (expired.isNotEmpty()) dao.deleteAlertHistoryDays(expired)
+                    }
+                    historyState.value = dao.getAlertHistory().mapNotNull(::toAlertEntry)
+                    preferences?.edit()?.remove(KEY)?.apply()
+                }
+            } catch (error: Exception) {
+                DiagnosticLog.e("OH-Alerts", "ALERT_HISTORY_ROOM_RESTORE_FAILED", error)
+            } finally {
+                historyReady.complete(Unit)
+            }
+        }
+    }
+
+    private fun readLegacyHistory(): List<AlertEntry> {
+        val raw = preferences?.getString(KEY, null) ?: return emptyList()
+        if (raw.isBlank()) return emptyList()
+        return runCatching {
+            val array = JSONArray(raw)
+            buildList {
+                for (i in 0 until array.length()) {
+                    val o = array.optJSONObject(i) ?: continue
+                    val kind = runCatching { AlertKind.valueOf(o.optString("kind")) }.getOrNull() ?: continue
+                    val text = o.optString("text")
+                    val code = AlertCode.fromValue(o.optString("code")) ?: AlertCatalog.legacyCode(kind, text)
+                    val alert = Alert(o.optLong("time"), o.optString("symbol"), kind, text, code)
+                    val id = o.optString("id").takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
+                    add(AlertEntry(id, alert, stableId(alert)))
+                }
+            }
+        }.onFailure { DiagnosticLog.e("OH-Alerts", "ALERT_LEGACY_HISTORY_PARSE_FAILED", it) }.getOrDefault(emptyList())
     }
 
     fun publish(alerts: List<Alert>, insCode: String?) = synchronized(lock) {
@@ -107,8 +138,11 @@ object AlertCenter {
         }
         if (notificationEntries.isNotEmpty()) persistProcessedIds()
 
-        historyState.value = (added.asReversed() + historyState.value).take(MAX_HISTORY)
-        persistHistory()
+        historyState.value = added.asReversed() + historyState.value
+        notificationScope.launch {
+            historyReady.await()
+            persistHistory(added)
+        }
         if (symbolSettings.inAppEnabled) {
             added.forEach { entry ->
                 remainingMs[entry.id] = DISPLAY_DURATION_MS
@@ -208,16 +242,41 @@ object AlertCenter {
         }
     }
 
-    private fun persistHistory() {
+    private suspend fun persistHistory(entries: List<AlertEntry>) = historyMutex.withLock {
         try {
-            val array = JSONArray()
-            historyState.value.forEach { e ->
-                array.put(JSONObject().put("id", e.id).put("time", e.alert.timeMs)
-                    .put("symbol", e.alert.symbol).put("kind", e.alert.kind.name).put("code", e.alert.code.value).put("text", e.alert.text))
+            val database = ArchiveDatabase.getInstance(requireNotNull(appContext))
+            val dao = database.archiveDao()
+            database.withTransaction {
+                dao.insertAlertHistory(entries.map(::toHistoryEntity))
+                val expired = AlertHistoryRetentionPolicy.expiredDays(dao.getAlertHistoryDays())
+                if (expired.isNotEmpty()) dao.deleteAlertHistoryDays(expired)
             }
-            preferences?.edit()?.putString(KEY, array.toString())?.apply()
+            historyState.value = dao.getAlertHistory().mapNotNull(::toAlertEntry)
         } catch (error: Exception) {
-            DiagnosticLog.e("OH-Alerts", "ALERT_HISTORY_PERSIST_FAILED count=${historyState.value.size}", error)
+            DiagnosticLog.e("OH-Alerts", "ALERT_HISTORY_ROOM_PERSIST_FAILED", error)
         }
+    }
+
+    private fun toHistoryEntity(entry: AlertEntry): MonitorAlertHistoryEntity {
+        val timestamp = entry.alert.timeMs
+        val jalaliDate = WorkCalendarRepository.jalaliDateAt(timestamp)
+        val epochDay = WorkCalendarRepository.tehranDateTimeAt(timestamp).toLocalDate().toEpochDay()
+        return MonitorAlertHistoryEntity(
+            id = entry.id,
+            timestampMs = timestamp,
+            dayKey = jalaliDate.key(),
+            gregorianEpochDay = epochDay,
+            symbol = entry.alert.symbol,
+            alertKind = entry.alert.kind.name,
+            alertText = entry.alert.text,
+            alertCode = entry.alert.code.value
+        )
+    }
+
+    private fun toAlertEntry(row: MonitorAlertHistoryEntity): AlertEntry? {
+        val kind = runCatching { AlertKind.valueOf(row.alertKind) }.getOrNull() ?: return null
+        val code = AlertCode.fromValue(row.alertCode) ?: return null
+        val alert = Alert(row.timestampMs, row.symbol, kind, row.alertText, code)
+        return AlertEntry(row.id, alert, stableId(alert))
     }
 }

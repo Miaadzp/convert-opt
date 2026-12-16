@@ -353,9 +353,6 @@ interface ArchiveDao {
     @Query("DELETE FROM monitor_symbol_alerts WHERE ins_code = :insCode")
     suspend fun deleteMonitorSymbolAlerts(insCode: String)
 
-    @Query("DELETE FROM monitor_symbol_spark_points")
-    suspend fun deleteAllMonitorSymbolSparkPoints()
-
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertAlertHistory(entities: List<MonitorAlertHistoryEntity>)
 

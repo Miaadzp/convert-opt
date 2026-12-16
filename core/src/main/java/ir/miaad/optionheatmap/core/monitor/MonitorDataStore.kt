@@ -313,10 +313,11 @@ object MonitorDataStore {
                 if (WorkCalendarRepository.jalaliDateAt(lastAnalysis).key() != todayKey) return@forEach
                 if (nowMs - lastAnalysis !in 0L until QueueChartSamplingPolicy.MINUTE_MS) return@forEach
                 val queueVolume = state.result?.queueVolume ?: return@forEach
-                state.queueHistory.add(minute to queueVolume)
-                while (state.queueHistory.size > QueueChartSamplingPolicy.MAX_POINTS_PER_DAY) {
-                    state.queueHistory.removeAt(0)
-                }
+                QueueChartSamplingPolicy.updateLatestMinutePoint(
+                    state.queueHistory,
+                    nowMs,
+                    queueVolume
+                )
                 persistState(state, persistSparkPoints = true)
             }
             publishActiveSnapshots()
@@ -421,7 +422,13 @@ object MonitorDataStore {
         val output = monitors.getValue(insCode).process(input)
         state.result = output
         state.lastCompleteCycleMs = now
-        // Queue history is sampled by the independent one-minute chart job.
+        // Refresh the in-memory chart tail on each successful polling cycle.
+        // The independent minute job remains responsible for Room persistence.
+        QueueChartSamplingPolicy.updateLatestMinutePoint(
+            state.queueHistory,
+            now,
+            output.queueVolume
+        )
         if (WatchlistRepository.isActive(insCode) && SettingsRepository.settings.first().monitoringEnabled) {
             AlertCenter.publish(output.alerts, insCode)
         }

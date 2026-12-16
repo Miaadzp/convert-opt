@@ -314,7 +314,12 @@ object MonitorDataStore {
                 val lastAnalysis = state.lastCompleteCycleMs ?: return@forEach
                 if (WorkCalendarRepository.jalaliDateAt(lastAnalysis).key() != todayKey) return@forEach
                 if (!QueueChartSamplingPolicy.isObservationFromCurrentMinute(lastAnalysis, nowMs)) return@forEach
-                val queueVolume = state.result?.queueVolume ?: return@forEach
+                val result = state.result ?: return@forEach
+                val queueVolume = when (result.side) {
+                    QueueSide.BUY -> result.queueVolume
+                    QueueSide.SELL -> -result.queueVolume
+                    QueueSide.NONE -> 0.0
+                }
                 QueueChartSamplingPolicy.updateLatestMinutePoint(
                     state.queueHistory,
                     nowMs,
@@ -663,8 +668,8 @@ object MonitorDataStore {
 
     private fun MutableSymbolState.snapshot(): MonitorSymbolSnapshot {
         val values = queueHistory.map { it.second }
-        val max = values.maxOrNull() ?: 0.0
-        val spark = if (max <= 0.0) values.map { 0f } else values.map { (it / max).toFloat().coerceIn(0f, 1f) }
+        val max = values.maxOfOrNull { kotlin.math.abs(it) } ?: 0.0
+        val spark = if (max <= 0.0) values.map { 0f } else values.map { (it / max).toFloat().coerceIn(-1f, 1f) }
         return MonitorSymbolSnapshot(
             symbol = symbol,
             insCode = insCode,

@@ -329,8 +329,10 @@ private fun QueueHistorySparkline(
     val points = row.queueHistory
     val selected = selectedIndex?.let(points::getOrNull)
     val previous = selectedIndex?.let { points.getOrNull(it - 1) }
-    val deltaPct = if (selected != null && previous != null && previous.queueVolume != 0.0) {
-        (selected.queueVolume - previous.queueVolume) / previous.queueVolume * 100.0
+    val selectedMagnitude = selected?.queueVolume?.let(::abs)
+    val previousMagnitude = previous?.queueVolume?.let(::abs)
+    val deltaPct = if (selectedMagnitude != null && previousMagnitude != null && previousMagnitude != 0.0) {
+        (selectedMagnitude - previousMagnitude) / previousMagnitude * 100.0
     } else null
     val status = when {
         deltaPct == null -> "—"
@@ -387,8 +389,6 @@ private fun QueueHistorySparkline(
                                 onInspectingChange(false)
                                 tracking = false
                             } else {
-                                // Keep inspection active for every movement direction and even
-                                // when the pointer leaves the chart; only pointer-up closes it.
                                 selectedIndex = nearestIndex(change.position.x)
                                 change.consume()
                             }
@@ -399,21 +399,45 @@ private fun QueueHistorySparkline(
         ) {
             val w = size.width
             val h = size.height
-            drawLine(Color(0x33FFFFFF), Offset(0f, h), Offset(w, h), strokeWidth = 1f)
-            if (row.spark.size >= 2) {
-                val path = Path()
-                row.spark.forEachIndexed { i, value ->
-                    val x = w * i / (row.spark.size - 1)
-                    val y = h - value.coerceIn(0f, 1f) * (h - 2f) - 1f
-                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            val centerY = h / 2f
+            val verticalRoom = (h / 2f - 2f).coerceAtLeast(1f)
+            val maxMagnitude = points.maxOfOrNull { abs(it.queueVolume) } ?: 0.0
+            drawLine(MonitorColors.TextDim.copy(alpha = 0.55f), Offset(0f, centerY), Offset(w, centerY), strokeWidth = 1f)
+
+            if (points.size >= 2 && maxMagnitude > 0.0) {
+                val coordinates = points.mapIndexed { index, point ->
+                    val x = w * index / (points.size - 1)
+                    val normalized = (point.queueVolume / maxMagnitude).toFloat().coerceIn(-1f, 1f)
+                    Offset(x, centerY - normalized * verticalRoom)
                 }
-                drawPath(path, MonitorColors.Spark, style = Stroke(width = 2f, cap = StrokeCap.Round))
+
+                for (i in 0 until coordinates.lastIndex) {
+                    val first = coordinates[i]
+                    val second = coordinates[i + 1]
+                    val sampleSide = points[i].queueVolume + points[i + 1].queueVolume
+                    val color = when {
+                        sampleSide > 0.0 -> MonitorColors.Up
+                        sampleSide < 0.0 -> MonitorColors.Down
+                        else -> MonitorColors.TextDim
+                    }
+                    val area = Path().apply {
+                        moveTo(first.x, centerY)
+                        lineTo(first.x, first.y)
+                        lineTo(second.x, second.y)
+                        lineTo(second.x, centerY)
+                        close()
+                    }
+                    drawPath(area, color.copy(alpha = 0.18f))
+                    drawLine(color, first, second, strokeWidth = 2.2f, cap = StrokeCap.Round)
+                }
             }
+
             val index = selectedIndex
             if (index != null && points.isNotEmpty()) {
                 val x = if (points.size <= 1) w / 2f else w * index / (points.size - 1)
-                val value = row.spark.getOrNull(index) ?: 0f
-                val y = h - value.coerceIn(0f, 1f) * (h - 2f) - 1f
+                val value = points[index].queueVolume
+                val y = if (maxMagnitude <= 0.0) centerY
+                    else centerY - (value / maxMagnitude).toFloat().coerceIn(-1f, 1f) * verticalRoom
                 drawLine(MonitorColors.Accent, Offset(x, 0f), Offset(x, h), strokeWidth = 1.5f)
                 drawCircle(MonitorColors.Accent, radius = 3.5f, center = Offset(x, y))
             }
@@ -424,7 +448,7 @@ private fun QueueHistorySparkline(
             val dateText = jalali.key()
             val timeText = WorkCalendarRepository.tehranDateTimeAt(selected.timestampMs)
                 .format(DateTimeFormatter.ofPattern("HH:mm:ss", Locale.US))
-            val volumeText = String.format(Locale.US, "%,.0f", selected.queueVolume)
+            val volumeText = String.format(Locale.US, "%,.0f", abs(selected.queueVolume))
             val changeText = deltaPct?.let { String.format(Locale.US, "%+.1f%%", it) } ?: "—"
             Popup(
                 alignment = Alignment.TopStart,

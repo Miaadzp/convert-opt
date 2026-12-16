@@ -286,11 +286,11 @@ object MonitorDataStore {
         refreshMutex.withLock {
             val todayKey = WorkCalendarRepository.jalaliDateAt(nowMs).key()
             if (!QueueChartSamplingPolicy.shouldReset(queueChartDateKey, todayKey)) return@withLock
+            archiveDatabase?.archiveDao()?.deleteAllMonitorSymbolSparkPoints()
             states.values.forEach { it.queueHistory.clear() }
             lastQueueChartMinute = null
-            queueChartDateKey = todayKey
-            archiveDatabase?.archiveDao()?.deleteAllMonitorSymbolSparkPoints()
             publishActiveSnapshots()
+            queueChartDateKey = todayKey
             DiagnosticLog.i(TAG, "QUEUE_CHART_DAY_RESET day=$todayKey")
         }
     }

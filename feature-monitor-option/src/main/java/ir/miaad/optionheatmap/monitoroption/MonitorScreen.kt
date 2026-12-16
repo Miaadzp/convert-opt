@@ -77,7 +77,6 @@ data class MonitorRow(
     val lastUpdateText: String = ""
 )
 
-private const val TOTAL_SLOTS = 225
 private fun fmtPrice(v: Long): String = String.format(Locale.US, "%,d", v)
 private fun fmtShort(n: Double): String = when {
     n >= 1e9 -> String.format(Locale.US, "%.2fB", n / 1e9)
@@ -305,7 +304,7 @@ private fun Sparkline(values: List<Float>, modifier: Modifier = Modifier) {
         if (values.size < 2) return@Canvas
         val path = Path()
         values.forEachIndexed { i, value ->
-            val x = w * i / (TOTAL_SLOTS - 1)
+            val x = w * i / (values.size - 1)
             val y = h - value.coerceIn(0f, 1f) * (h - 2f) - 1f
             if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }

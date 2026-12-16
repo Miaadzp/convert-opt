@@ -374,8 +374,10 @@ private fun QueueHistorySparkline(
                     if (timedOut == null) {
                         fun nearestIndex(x: Float): Int {
                             if (gesturePoints.size <= 1 || size.width <= 0) return 0
-                            val boundedX = x.coerceIn(0f, size.width.toFloat())
-                            return (boundedX / size.width * (gesturePoints.size - 1))
+                            val chartStartX = size.width * 0.02f
+                            val chartWidth = size.width - chartStartX
+                            val boundedX = (x - chartStartX).coerceIn(0f, chartWidth)
+                            return (boundedX / chartWidth * (gesturePoints.size - 1))
                                 .roundToInt().coerceIn(0, gesturePoints.lastIndex)
                         }
                         selectedIndex = nearestIndex(down.position.x)
@@ -399,14 +401,16 @@ private fun QueueHistorySparkline(
         ) {
             val w = size.width
             val h = size.height
+            val chartStartX = w * 0.02f
+            val chartWidth = w - chartStartX
             val centerY = h / 2f
             val verticalRoom = (h / 2f - 2f).coerceAtLeast(1f)
             val maxMagnitude = points.maxOfOrNull { abs(it.queueVolume) } ?: 0.0
-            drawLine(MonitorColors.TextDim.copy(alpha = 0.55f), Offset(0f, centerY), Offset(w, centerY), strokeWidth = 1f)
+            drawLine(MonitorColors.TextDim.copy(alpha = 0.55f), Offset(chartStartX, centerY), Offset(w, centerY), strokeWidth = 1f)
 
             if (points.size >= 2 && maxMagnitude > 0.0) {
                 val coordinates = points.mapIndexed { index, point ->
-                    val x = w * index / (points.size - 1)
+                    val x = chartStartX + chartWidth * index / (points.size - 1)
                     val normalized = (point.queueVolume / maxMagnitude).toFloat().coerceIn(-1f, 1f)
                     Offset(x, centerY - normalized * verticalRoom)
                 }
@@ -434,7 +438,7 @@ private fun QueueHistorySparkline(
 
             val index = selectedIndex
             if (index != null && points.isNotEmpty()) {
-                val x = if (points.size <= 1) w / 2f else w * index / (points.size - 1)
+                val x = if (points.size <= 1) chartStartX + chartWidth / 2f else chartStartX + chartWidth * index / (points.size - 1)
                 val value = points[index].queueVolume
                 val y = if (maxMagnitude <= 0.0) centerY
                     else centerY - (value / maxMagnitude).toFloat().coerceIn(-1f, 1f) * verticalRoom

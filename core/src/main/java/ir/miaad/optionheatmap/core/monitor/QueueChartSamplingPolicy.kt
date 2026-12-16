@@ -15,6 +15,13 @@ object QueueChartSamplingPolicy {
         observationTimestampMs <= nowMs &&
             minuteBucket(observationTimestampMs) == minuteBucket(nowMs)
 
+    /** Converts queue volume to a signed value: buy positive, sell negative, no queue zero. */
+    fun signedQueueVolume(side: QueueSide, queueVolume: Double): Double = when (side) {
+        QueueSide.BUY -> queueVolume
+        QueueSide.SELL -> -queueVolume
+        QueueSide.NONE -> 0.0
+    }
+
     /** True when a completed observation can be persisted once in its Tehran-local minute. */
     fun shouldPersistObservation(
         lastPersistedMinute: Long?,

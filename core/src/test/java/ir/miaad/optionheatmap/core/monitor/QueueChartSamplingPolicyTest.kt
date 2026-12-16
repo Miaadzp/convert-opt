@@ -19,6 +19,13 @@ class QueueChartSamplingPolicyTest {
     }
 
     @Test
+    fun queueVolumeUsesPositiveBuyAndNegativeSellDirection() {
+        assertEquals(120.0, QueueChartSamplingPolicy.signedQueueVolume(QueueSide.BUY, 120.0), 0.0)
+        assertEquals(-80.0, QueueChartSamplingPolicy.signedQueueVolume(QueueSide.SELL, 80.0), 0.0)
+        assertEquals(0.0, QueueChartSamplingPolicy.signedQueueVolume(QueueSide.NONE, 80.0), 0.0)
+    }
+
+    @Test
     fun persistenceOccursOnlyOncePerSymbolMinuteAndOnlyForCurrentObservations() {
         assertTrue(QueueChartSamplingPolicy.shouldPersistObservation(null, 60_000L, 60_001L))
         assertFalse(QueueChartSamplingPolicy.shouldPersistObservation(60_000L, 60_002L, 60_003L))

@@ -327,11 +327,7 @@ object MonitorDataStore {
                     )
                 ) return@forEach
                 val result = state.result ?: return@forEach
-                val queueVolume = when (result.side) {
-                    QueueSide.BUY -> result.queueVolume
-                    QueueSide.SELL -> -result.queueVolume
-                    QueueSide.NONE -> 0.0
-                }
+                val queueVolume = QueueChartSamplingPolicy.signedQueueVolume(result.side, result.queueVolume)
                 QueueChartSamplingPolicy.updateLatestMinutePoint(
                     state.queueHistory,
                     lastAnalysis,
@@ -450,7 +446,7 @@ object MonitorDataStore {
         QueueChartSamplingPolicy.updateLatestMinutePoint(
             state.queueHistory,
             now,
-            output.queueVolume
+            QueueChartSamplingPolicy.signedQueueVolume(output.side, output.queueVolume)
         )
         if (WatchlistRepository.isActive(insCode) && SettingsRepository.settings.first().monitoringEnabled) {
             AlertCenter.publish(output.alerts, insCode)

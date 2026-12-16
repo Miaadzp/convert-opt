@@ -317,7 +317,7 @@ object MonitorDataStore {
                 while (state.queueHistory.size > QueueChartSamplingPolicy.MAX_POINTS_PER_DAY) {
                     state.queueHistory.removeAt(0)
                 }
-                persistState(state)
+                persistState(state, persistSparkPoints = true)
             }
             publishActiveSnapshots()
         }
@@ -563,7 +563,10 @@ object MonitorDataStore {
     private fun dataFreshness(value: String): DataFreshness =
         runCatching { DataFreshness.valueOf(value) }.getOrDefault(DataFreshness.WAITING)
 
-    private suspend fun persistState(state: MutableSymbolState) {
+    private suspend fun persistState(
+        state: MutableSymbolState,
+        persistSparkPoints: Boolean = false
+    ) {
         val database = archiveDatabase ?: return
         val snapshot = state.snapshot()
         val dao = database.archiveDao()
@@ -624,9 +627,11 @@ object MonitorDataStore {
             level5BidQty = l5?.bidQty, level5BidOrderCount = l5?.bidOrderCount, level5AskPrice = l5?.askPrice,
             level5AskQty = l5?.askQty, level5AskOrderCount = l5?.askOrderCount
         )
-        val sparkRows = state.queueHistory.takeLast(QueueChartSamplingPolicy.MAX_POINTS_PER_DAY).map { (timestamp, queue) ->
-            MonitorSymbolSparkPointEntity(state.insCode, timestamp, queue)
-        }
+        val sparkRows = if (persistSparkPoints) {
+            state.queueHistory.takeLast(QueueChartSamplingPolicy.MAX_POINTS_PER_DAY).map { (timestamp, queue) ->
+                MonitorSymbolSparkPointEntity(state.insCode, timestamp, queue)
+            }
+        } else null
         val alertRows = result?.alerts.orEmpty().map { alert ->
             MonitorSymbolAlertEntity(
                 insCode = state.insCode,
@@ -638,8 +643,10 @@ object MonitorDataStore {
         }
         database.withTransaction {
             dao.upsertMonitorSymbolSnapshot(row)
-            dao.deleteMonitorSymbolSparkPoints(state.insCode)
-            if (sparkRows.isNotEmpty()) dao.insertMonitorSymbolSparkPoints(sparkRows)
+            if (sparkRows != null) {
+                dao.deleteMonitorSymbolSparkPoints(state.insCode)
+                if (sparkRows.isNotEmpty()) dao.insertMonitorSymbolSparkPoints(sparkRows)
+            }
             dao.deleteMonitorSymbolAlerts(state.insCode)
             if (alertRows.isNotEmpty()) dao.insertMonitorSymbolAlerts(alertRows)
         }

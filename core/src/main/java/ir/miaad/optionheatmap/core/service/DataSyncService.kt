@@ -23,6 +23,7 @@ import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
 import ir.miaad.optionheatmap.core.diagnostics.DiagnosticEventStore
 import ir.miaad.optionheatmap.core.calendar.WorkCalendarRepository
 import ir.miaad.optionheatmap.core.monitor.MonitorDataStore
+import ir.miaad.optionheatmap.core.monitor.QueueChartSamplingPolicy
 import ir.miaad.optionheatmap.core.network.ConnectionRecoveryController
 import ir.miaad.optionheatmap.core.network.ConnectionRecoveryPhase
 import ir.miaad.optionheatmap.core.network.ConnectionRecoveryStatus
@@ -54,6 +55,7 @@ class DataSyncService : Service() {
     private val cleanupScope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
     private var wakeLock: PowerManager.WakeLock? = null
     private var pollingJob: Job? = null
+    private var queueChartJob: Job? = null
     private var calendarRefreshJob: Job? = null
     private var monitoringWatcherJob: Job? = null
     private var cleanupJob: Job? = null
@@ -292,6 +294,22 @@ class DataSyncService : Service() {
             monitoringWatcherJob = serviceScope.launch {
                 SettingsRepository.settings.map { it.monitoringRequested }.distinctUntilChanged().collect { enabled ->
                     if (!enabled) stopForMonitoringDisabled()
+                }
+            }
+        }
+        if (queueChartJob?.isActive != true) {
+            queueChartJob = serviceScope.launch {
+                while (isActive) {
+                    val now = System.currentTimeMillis()
+                    val waitMs = QueueChartSamplingPolicy.MINUTE_MS - (now % QueueChartSamplingPolicy.MINUTE_MS)
+                    delay(waitMs)
+                    try {
+                        MonitorDataStore.recordQueueMinute()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        DiagnosticLog.e("OH-DataSync", "QUEUE_CHART_SAMPLE_FAILED", error)
+                    }
                 }
             }
         }
@@ -578,6 +596,8 @@ class DataSyncService : Service() {
         DiagnosticLog.i("OH-DataSync", "SERVICE_STOP_ATTEMPT reason=${request.reason} startId=${request.startId} expectedRevision=${request.expectedRevision}")
         pollingJob?.cancel()
         pollingJob = null
+        queueChartJob?.cancel()
+        queueChartJob = null
         calendarRefreshJob?.cancel()
         calendarRefreshJob = null
         monitoringWatcherJob?.cancel()
@@ -703,6 +723,9 @@ class DataSyncService : Service() {
                 runCatching { pollingJob?.cancel() }
                     .onFailure { DiagnosticLog.e("OH-DataSync", "Could not cancel polling on timeout", it) }
                 pollingJob = null
+                runCatching { queueChartJob?.cancel() }
+                    .onFailure { DiagnosticLog.e("OH-DataSync", "Could not stop queue chart sampler on timeout", it) }
+                queueChartJob = null
                 runCatching { calendarRefreshJob?.cancel() }
                     .onFailure { DiagnosticLog.e("OH-DataSync", "Could not cancel calendar refresh on timeout", it) }
                 calendarRefreshJob = null

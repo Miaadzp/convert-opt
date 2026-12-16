@@ -65,6 +65,8 @@ data class MonitorSymbolSnapshot(
     val result: MonitorResult? = null,
     val tradable: Boolean? = null,
     val spark: List<Float> = emptyList(),
+    /** Raw timestamped queue samples backing the monitor sparkline. */
+    val queueHistory: List<Pair<Long, Double>> = emptyList(),
     val searchHealth: ApiHealth = ApiHealth(),
     val infoHealth: ApiHealth = ApiHealth(),
     val priceHealth: ApiHealth = ApiHealth(),
@@ -672,6 +674,7 @@ object MonitorDataStore {
             result = result,
             tradable = price?.cEtaval?.let { QueueLogic.isTradable(it) },
             spark = spark,
+            queueHistory = queueHistory.toList(),
             searchHealth = searchHealth,
             infoHealth = infoHealth,
             priceHealth = priceHealth,

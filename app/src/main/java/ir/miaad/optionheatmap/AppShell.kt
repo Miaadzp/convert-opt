@@ -60,6 +60,7 @@ import ir.miaad.optionheatmap.core.monitor.MonitorSymbolSnapshot
 import ir.miaad.optionheatmap.core.monitor.QueueSide
 import ir.miaad.optionheatmap.monitoroption.MonitorColors
 import ir.miaad.optionheatmap.monitoroption.MonitorRow
+import ir.miaad.optionheatmap.monitoroption.QueueChartPoint
 import ir.miaad.optionheatmap.monitoroption.MonitorScreen
 import ir.miaad.optionheatmap.flowsmart.FlowOrderScreen
 import ir.miaad.optionheatmap.flowsmart.OrderFlowViewMode
@@ -299,6 +300,9 @@ private fun MonitorSymbolSnapshot.toMonitorRow(): MonitorRow {
         volumeRatio = result?.volumeMultiple,
         tradable = tradable,
         spark = spark,
+        queueHistory = queueHistory.map { (timestampMs, queueVolume) ->
+            QueueChartPoint(timestampMs, queueVolume)
+        },
         healthText = health,
         lastUpdateText = time
     )

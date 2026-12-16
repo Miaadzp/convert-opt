@@ -286,7 +286,7 @@ object MonitorDataStore {
         refreshMutex.withLock {
             val todayKey = WorkCalendarRepository.jalaliDateAt(nowMs).key()
             val database = archiveDatabase
-            if (queueChartDateKey != todayKey) {
+            if (QueueChartSamplingPolicy.shouldReset(queueChartDateKey, todayKey)) {
                 states.values.forEach { it.queueHistory.clear() }
                 lastQueueChartMinute = null
                 queueChartDateKey = todayKey

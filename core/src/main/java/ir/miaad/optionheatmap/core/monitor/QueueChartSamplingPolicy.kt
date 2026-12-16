@@ -10,6 +10,23 @@ object QueueChartSamplingPolicy {
     fun shouldSample(lastSampleMinute: Long?, timestampMs: Long): Boolean =
         lastSampleMinute != minuteBucket(timestampMs)
 
+    /** Updates the current minute's tail, appending only when the minute changes. */
+    fun updateLatestMinutePoint(
+        points: MutableList<Pair<Long, Double>>,
+        timestampMs: Long,
+        queueVolume: Double
+    ) {
+        val minute = minuteBucket(timestampMs)
+        if (points.lastOrNull()?.first == minute) {
+            points[points.lastIndex] = minute to queueVolume
+        } else {
+            points.add(minute to queueVolume)
+        }
+        while (points.size > MAX_POINTS_PER_DAY) {
+            points.removeAt(0)
+        }
+    }
+
     fun shouldReset(currentDateKey: String?, newDateKey: String): Boolean =
         currentDateKey != newDateKey
 }

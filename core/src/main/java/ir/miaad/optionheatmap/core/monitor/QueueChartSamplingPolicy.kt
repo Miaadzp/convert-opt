@@ -9,4 +9,7 @@ object QueueChartSamplingPolicy {
 
     fun shouldSample(lastSampleMinute: Long?, timestampMs: Long): Boolean =
         lastSampleMinute != minuteBucket(timestampMs)
+
+    fun shouldReset(currentDateKey: String?, newDateKey: String): Boolean =
+        currentDateKey != newDateKey
 }

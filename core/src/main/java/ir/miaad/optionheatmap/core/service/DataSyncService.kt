@@ -308,7 +308,8 @@ class DataSyncService : Service() {
                         stopForMonitoringDisabled()
                         return@launch
                     }
-                    // refreshAll runs on every trading day regardless of session hours; non-trading days skip periodic refreshes (app-entry initial fetch is the exception).
+                    // Outside the session, refreshAll polls only symbols traded in the last five minutes.
+                    // Holidays allow the app-entry initial fetch only; periodic API requests are skipped.
                     MonitorDataStore.refreshAll()
                     counter++
                     val marketOpen = WorkCalendarRepository.isMarketWindowOpen()

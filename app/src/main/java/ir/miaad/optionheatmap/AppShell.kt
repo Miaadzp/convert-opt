@@ -269,13 +269,12 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
 
 private fun MonitorSymbolSnapshot.toMonitorRow(): MonitorRow {
     val side = result?.side ?: QueueSide.NONE
-    val health = "قیمت ${priceHealth.status.label()} • صف ${bestHealth.status.label()} • حدود ${infoHealth.status.label()}"
-    val time = lastCompleteCycleMs?.let {
-        val formatter = SimpleDateFormat("HH:mm:ss", Locale.US).apply {
-            timeZone = TimeZone.getTimeZone("Asia/Tehran")
-        }
-        "تحلیل ${formatter.format(Date(it))}"
-    }.orEmpty()
+    val formatter = SimpleDateFormat("HH:mm:ss", Locale.US).apply {
+        timeZone = TimeZone.getTimeZone("Asia/Tehran")
+    }
+    val analysisTime = lastCompleteCycleMs?.let {
+        "آخرین تحلیل: ${formatter.format(Date(it))}"
+    } ?: "تحلیل: هنوز انجام نشده"
     val change = price?.let {
         if (it.yesterday > 0.0) (it.lastTrade - it.yesterday) / it.yesterday * 100.0 else 0.0
     } ?: 0.0
@@ -297,8 +296,10 @@ private fun MonitorSymbolSnapshot.toMonitorRow(): MonitorRow {
         queueHistory = queueHistory.map { (timestampMs, queueVolume) ->
             QueueChartPoint(timestampMs, queueVolume)
         },
-        healthText = health,
-        lastUpdateText = time
+        priceStatusText = priceHealth.status.label(),
+        queueStatusText = bestHealth.status.label(),
+        limitsStatusText = infoHealth.status.label(),
+        analysisTimeText = analysisTime
     )
 }
 

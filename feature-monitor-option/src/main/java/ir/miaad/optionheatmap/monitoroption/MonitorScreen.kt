@@ -87,8 +87,10 @@ data class MonitorRow(
     val tradable: Boolean?,
     val spark: List<Float>,
     val queueHistory: List<QueueChartPoint> = emptyList(),
-    val healthText: String = "",
-    val lastUpdateText: String = ""
+    val priceStatusText: String = "",
+    val queueStatusText: String = "",
+    val limitsStatusText: String = "",
+    val analysisTimeText: String = ""
 )
 
 private fun fmtPrice(v: Long): String = String.format(Locale.US, "%,d", v)
@@ -228,7 +230,7 @@ private fun RowScope.Cell(weight: Float, content: @Composable () -> Unit) {
 private fun MonitorRowView(row: MonitorRow, striped: Boolean, onLongPress: () -> Unit) {
     val bg = if (striped) MonitorColors.Light else MonitorColors.Dark
     var chartInspecting by remember(row.insCode) { mutableStateOf(false) }
-    Row(
+    Column(
         Modifier.fillMaxWidth().pointerInput(row.insCode) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
@@ -251,10 +253,9 @@ private fun MonitorRowView(row: MonitorRow, striped: Boolean, onLongPress: () ->
                 }
             }
         }.background(bg).padding(horizontal = 6.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically
     ) {
-        Cell(W_SYM) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Cell(W_SYM) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(row.symbol, color = MonitorColors.TextMain, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                     if (row.tradable != null) {
@@ -262,11 +263,8 @@ private fun MonitorRowView(row: MonitorRow, striped: Boolean, onLongPress: () ->
                         Dot(if (row.tradable) MonitorColors.Up else MonitorColors.Down, 7)
                     }
                 }
-                if (row.healthText.isNotBlank()) Text(row.healthText, color = MonitorColors.TextDim, fontSize = 7.sp, textAlign = TextAlign.Center, maxLines = 2)
-                if (row.lastUpdateText.isNotBlank()) Text(row.lastUpdateText, color = MonitorColors.TextDim, fontSize = 7.sp, maxLines = 1)
             }
-        }
-        Cell(W_CHG) { ChangeChip(row.changePct) }
+            Cell(W_CHG) { ChangeChip(row.changePct) }
         Cell(W_PRICE) { Text(fmtPrice(row.price), color = MonitorColors.TextMain, fontSize = 12.sp, maxLines = 1) }
         Cell(W_STATE) { QueueStateView(row.queueState) }
         Cell(W_QVOL) {
@@ -282,13 +280,46 @@ private fun MonitorRowView(row: MonitorRow, striped: Boolean, onLongPress: () ->
             Text(if (r == null) "—" else String.format(Locale.US, "x%.1f", r),
                 color = if (r != null && r >= 3.0) MonitorColors.Down else MonitorColors.TextMain, fontSize = 11.sp, maxLines = 1)
         }
-        Cell(W_SPARK) {
-            QueueHistorySparkline(
-                row = row,
-                modifier = Modifier.fillMaxWidth().height(26.dp),
-                onInspectingChange = { chartInspecting = it }
-            )
+            Cell(W_SPARK) {
+                QueueHistorySparkline(
+                    row = row,
+                    modifier = Modifier.fillMaxWidth().height(26.dp),
+                    onInspectingChange = { chartInspecting = it }
+                )
+            }
         }
+        Row(
+            Modifier.fillMaxWidth().padding(top = 6.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            StatusLabel("قیمت", row.priceStatusText)
+            StatusLabel("صف", row.queueStatusText)
+            StatusLabel("حدود", row.limitsStatusText)
+        }
+        Text(
+            text = row.analysisTimeText,
+            modifier = Modifier.fillMaxWidth().padding(top = 3.dp),
+            color = MonitorColors.TextDim,
+            fontSize = 9.sp,
+            textAlign = TextAlign.Center,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun StatusLabel(label: String, status: String) {
+    val color = when (status) {
+        "تازه" -> MonitorColors.Up
+        "قدیمی" -> MonitorColors.Accent
+        "خطا" -> MonitorColors.Down
+        else -> MonitorColors.TextDim
+    }
+    Row(Modifier.padding(horizontal = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("$label:", color = MonitorColors.TextDim, fontSize = 9.sp)
+        Spacer(Modifier.width(3.dp))
+        Text(status.ifBlank { "انتظار" }, color = color, fontSize = 9.sp, fontWeight = FontWeight.Bold)
     }
 }
 

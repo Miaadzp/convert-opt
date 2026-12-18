@@ -52,6 +52,7 @@ import ir.miaad.optionheatmap.core.settings.SymbolAlertSettings
 import ir.miaad.optionheatmap.core.settings.SymbolAlertSettingsRepository
 import ir.miaad.optionheatmap.core.service.DataSyncService
 import ir.miaad.optionheatmap.monitoroption.AlertHistoryScreen
+import ir.miaad.optionheatmap.core.monitor.DataFreshness
 import ir.miaad.optionheatmap.core.monitor.MonitorDataStore
 import ir.miaad.optionheatmap.core.monitor.MonitorSymbolSnapshot
 import ir.miaad.optionheatmap.core.monitor.QueueSide
@@ -67,6 +68,10 @@ import ir.miaad.optionheatmap.monitoroption.QueueState
 import ir.miaad.optionheatmap.ui.components.CompactTsetmcStatusBar
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 
 private const val DIAG_TAG = "OH-DIAG-UI"
 private val TAB_TITLES = listOf("رصد صف", "آپشن", "جریان سفارش", "پول هوشمند")
@@ -264,6 +269,13 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
 
 private fun MonitorSymbolSnapshot.toMonitorRow(): MonitorRow {
     val side = result?.side ?: QueueSide.NONE
+    val health = "قیمت ${priceHealth.status.label()} • صف ${bestHealth.status.label()} • حدود ${infoHealth.status.label()}"
+    val time = lastCompleteCycleMs?.let {
+        val formatter = SimpleDateFormat("HH:mm:ss", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("Asia/Tehran")
+        }
+        "تحلیل ${formatter.format(Date(it))}"
+    }.orEmpty()
     val change = price?.let {
         if (it.yesterday > 0.0) (it.lastTrade - it.yesterday) / it.yesterday * 100.0 else 0.0
     } ?: 0.0
@@ -285,7 +297,16 @@ private fun MonitorSymbolSnapshot.toMonitorRow(): MonitorRow {
         queueHistory = queueHistory.map { (timestampMs, queueVolume) ->
             QueueChartPoint(timestampMs, queueVolume)
         },
+        healthText = health,
+        lastUpdateText = time
     )
+}
+
+private fun DataFreshness.label(): String = when (this) {
+    DataFreshness.WAITING -> "انتظار"
+    DataFreshness.FRESH -> "تازه"
+    DataFreshness.STALE -> "قدیمی"
+    DataFreshness.ERROR -> "خطا"
 }
 
 @Composable

@@ -49,6 +49,7 @@ import ir.miaad.optionheatmap.core.calendar.WorkCalendarRepository
 import java.time.format.DateTimeFormatter
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ir.miaad.optionheatmap.core.alerts.AlertEntry
@@ -87,8 +88,6 @@ data class MonitorRow(
     val tradable: Boolean?,
     val spark: List<Float>,
     val queueHistory: List<QueueChartPoint> = emptyList(),
-    val healthText: String = "",
-    val lastUpdateText: String = ""
 )
 
 private fun fmtPrice(v: Long): String = String.format(Locale.US, "%,d", v)
@@ -255,15 +254,25 @@ private fun MonitorRowView(row: MonitorRow, striped: Boolean, onLongPress: () ->
     ) {
         Cell(W_SYM) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(row.symbol, color = MonitorColors.TextMain, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        row.symbol,
+                        modifier = Modifier.weight(1f, fill = false),
+                        color = MonitorColors.TextMain,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                     if (row.tradable != null) {
                         Spacer(Modifier.width(4.dp))
                         Dot(if (row.tradable) MonitorColors.Up else MonitorColors.Down, 7)
                     }
                 }
-                if (row.healthText.isNotBlank()) Text(row.healthText, color = MonitorColors.TextDim, fontSize = 7.sp, textAlign = TextAlign.Center, maxLines = 2)
-                if (row.lastUpdateText.isNotBlank()) Text(row.lastUpdateText, color = MonitorColors.TextDim, fontSize = 7.sp, maxLines = 1)
             }
         }
         Cell(W_CHG) { ChangeChip(row.changePct) }

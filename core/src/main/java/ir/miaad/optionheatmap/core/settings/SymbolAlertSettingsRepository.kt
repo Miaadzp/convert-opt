@@ -52,12 +52,40 @@ object SymbolAlertSettingsRepository {
     fun save(insCode: String, value: SymbolAlertSettings): Boolean = synchronized(lock) {
         if (insCode.isBlank()) return@synchronized false
         val prefs = preferences ?: return@synchronized false
+        persistLocked(insCode, value, prefs)
+    }
+
+    /**
+     * Updates one output using the latest repository value, not a possibly stale
+     * UI snapshot. This prevents two quick switch changes from overwriting each other.
+     */
+    fun setInAppEnabled(insCode: String, enabled: Boolean): Boolean =
+        update(insCode) { it.copy(inAppEnabled = enabled) }
+
+    fun setSystemNotificationEnabled(insCode: String, enabled: Boolean): Boolean =
+        update(insCode) { it.copy(systemNotificationEnabled = enabled) }
+
+    private fun update(
+        insCode: String,
+        transform: (SymbolAlertSettings) -> SymbolAlertSettings
+    ): Boolean = synchronized(lock) {
+        if (insCode.isBlank()) return@synchronized false
+        val prefs = preferences ?: return@synchronized false
+        val current = mutableSettings.value[insCode] ?: SymbolAlertSettings()
+        persistLocked(insCode, transform(current), prefs)
+    }
+
+    private fun persistLocked(
+        insCode: String,
+        value: SymbolAlertSettings,
+        prefs: android.content.SharedPreferences
+    ): Boolean {
         val saved = prefs.edit()
             .putBoolean(key(insCode, "in_app"), value.inAppEnabled)
             .putBoolean(key(insCode, "system_notification"), value.systemNotificationEnabled)
             .commit()
         if (saved) mutableSettings.value = mutableSettings.value + (insCode to value)
-        saved
+        return saved
     }
 
     private fun key(insCode: String, output: String): String = "${PREFIX}${insCode}_${output}"

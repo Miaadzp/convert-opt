@@ -2,7 +2,9 @@ name: Build APK
 
 on:
   push:
-    branches: [ main, lewis, lewis-b2, b8, b9 ]
+    branches: [ '**' ]
+  pull_request:
+    branches: [ '**' ]
   workflow_dispatch:
 
 jobs:
@@ -30,6 +32,18 @@ jobs:
 
       - name: Run unit tests
         run: ./gradlew testDebugUnitTest --stacktrace
+
+      # Use a real Android runtime for SharedPreferences integration coverage.
+      - name: Run Android instrumented tests
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          ANDROID_I_WANT_MY_TCG: 'yes'
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: ./gradlew connectedDebugAndroidTest --stacktrace
 
       - name: Build Debug APK
         run: ./gradlew assembleDebug --stacktrace

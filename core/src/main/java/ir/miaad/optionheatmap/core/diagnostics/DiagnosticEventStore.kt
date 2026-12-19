@@ -18,7 +18,8 @@ data class DiagnosticEvent(
 
 object DiagnosticEventStore {
     private const val FILE_NAME = "structured-events.json"
-    private const val RETENTION_MS = 7L * 24L * 60L * 60L * 1_000L
+    private const val RETENTION_HOURS = 1
+    private const val RETENTION_MS = RETENTION_HOURS * 60L * 60L * 1_000L
     private const val TAG = "OH-DiagnosticStore"
     private val lock = Any()
     @Volatile private var file: File? = null
@@ -53,9 +54,7 @@ object DiagnosticEventStore {
                 events[event.id] = event.copy(resolvedAtMs = now)
             }
         }
-        val cutoff = now - RETENTION_MS
-        val retained = events.values.filter { maxOf(it.lastSeenAtMs, it.resolvedAtMs ?: 0L) >= cutoff }
-        writeLocked(target, retained)
+        writeLocked(target, retainLocked(events.values, now))
     }
 
     fun report(issue: DiagnosticIssue) = synchronized(lock) {
@@ -67,7 +66,7 @@ object DiagnosticEventStore {
             issue.id, issue.component, issue.severity, issue.title, issue.detail,
             oldActive?.startedAtMs ?: now, now, null
         )
-        writeLocked(target, events.values.toList())
+        writeLocked(target, retainLocked(events.values, now))
     }
 
     fun recordOccurrence(issue: DiagnosticIssue) = synchronized(lock) {
@@ -78,15 +77,16 @@ object DiagnosticEventStore {
             "${issue.id}.${java.util.UUID.randomUUID()}", issue.component, issue.severity,
             issue.title, issue.detail, now, now, now
         )
-        writeLocked(target, events)
+        writeLocked(target, retainLocked(events, now))
     }
 
     fun resolve(id: String) = synchronized(lock) {
         val target = file ?: return@synchronized
         val now = System.currentTimeMillis()
-        writeLocked(target, readLocked(target).map {
+        val updated = readLocked(target).map {
             if (it.id == id && it.resolvedAtMs == null) it.copy(resolvedAtMs = now) else it
-        })
+        }
+        writeLocked(target, retainLocked(updated, now))
     }
 
     fun snapshot(): List<DiagnosticEvent> = synchronized(lock) {
@@ -95,12 +95,14 @@ object DiagnosticEventStore {
         readLocked(target).sortedByDescending { it.startedAtMs }
     }
 
+    private fun retainLocked(events: Collection<DiagnosticEvent>, now: Long): List<DiagnosticEvent> {
+        val cutoff = now - RETENTION_MS
+        return events.filter { maxOf(it.lastSeenAtMs, it.resolvedAtMs ?: 0L) >= cutoff }
+    }
+
     private fun pruneLocked(now: Long) {
         val target = file ?: return
-        val cutoff = now - RETENTION_MS
-        writeLocked(target, readLocked(target).filter {
-            maxOf(it.lastSeenAtMs, it.resolvedAtMs ?: 0L) >= cutoff
-        })
+        writeLocked(target, retainLocked(readLocked(target), now))
     }
 
     private fun readLocked(target: File): List<DiagnosticEvent> {

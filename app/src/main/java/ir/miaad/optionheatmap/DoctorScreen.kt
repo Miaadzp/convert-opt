@@ -151,8 +151,8 @@ fun DoctorScreen(currentIssues: List<DiagnosticIssue>, onBack: () -> Unit) {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(if (monitoringOff) "رصد خاموش است" else "وضعیت کلی: $overall", color = overallColor, fontSize = 18.sp)
                 if (!monitoringOff) {
-                    Text("مشکلات فعال: ${active.size}  •  سوابق ۷ روز اخیر: ${history.size}", color = Color.White, fontSize = 13.sp)
-                    Text("سوابق رفع‌شده پس از ۷ روز خودکار پاک می‌شوند.", color = Color(0xFFB7C9D8), fontSize = 11.sp)
+                    Text("مشکلات فعال: ${active.size}  •  سوابق ۱ ساعت اخیر: ${history.size}", color = Color.White, fontSize = 13.sp)
+                    Text("سوابق رفع‌شده پس از ۱ ساعت خودکار پاک می‌شوند.", color = Color(0xFFB7C9D8), fontSize = 11.sp)
                 }
             }
         }

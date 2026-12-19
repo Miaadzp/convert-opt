@@ -13,12 +13,13 @@ import java.util.concurrent.Executors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Writes timestamped diagnostics in hourly files and retains an exact rolling 36-hour window. */
+/** Writes timestamped diagnostics in hourly files and retains an exact rolling 1-hour window. */
 object DiagnosticLog {
     private const val TAG = "OH-DIAG-File"
     private const val FILE_NAME = "optionheatmap-diagnostic.log"
     private const val HOURLY_PREFIX = "optionheatmap-diagnostic-"
-    private const val RETENTION_MS = 36L * 60L * 60L * 1_000L
+    private const val RETENTION_HOURS = 1
+    private const val RETENTION_MS = RETENTION_HOURS * 60L * 60L * 1_000L
     private const val HOUR_MS = 60L * 60L * 1_000L
     private val lock = Any()
     private val ioExecutor = Executors.newSingleThreadExecutor { task ->
@@ -44,7 +45,7 @@ object DiagnosticLog {
                 if (firstInitialization) {
                     migrateLegacyLogsLocked(target, System.currentTimeMillis())
                     pruneExpiredLocked(target, System.currentTimeMillis())
-                    appendLocked("INFO", TAG, "DIAGNOSTIC_SESSION_START appVersion=1.0 retentionHours=36")
+                    appendLocked("INFO", TAG, "DIAGNOSTIC_SESSION_START appVersion=1.0 retentionHours=$RETENTION_HOURS")
                 }
             }
         }
@@ -80,7 +81,7 @@ object DiagnosticLog {
 
     fun stackTrace(error: Throwable): String = Log.getStackTraceString(error)
 
-    /** Exports every diagnostic record whose timestamp falls inside the last 36 hours. */
+    /** Exports every diagnostic record whose timestamp falls inside the last 1 hour. */
     suspend fun export(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {
         try {
             val snapshot = synchronized(lock) {
@@ -108,7 +109,7 @@ object DiagnosticLog {
                 }.groupingBy { it }.eachCount()
                 val output = StringBuilder()
                 output.append("OptionHeatmap diagnostic report\n")
-                output.append("retentionHours=36\n")
+                output.append("retentionHours=$RETENTION_HOURS\n")
                 output.append("generatedAt=${formatTimestamp(now)}\n")
                 output.append("windowStart=${formatTimestamp(cutoff)}\n")
                 output.append("totalEvents=${counts.values.sum()}\n")

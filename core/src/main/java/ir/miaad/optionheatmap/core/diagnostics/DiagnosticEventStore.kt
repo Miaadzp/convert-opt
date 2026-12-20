@@ -3,23 +3,44 @@ package ir.miaad.optionheatmap.core.diagnostics
 import android.content.Context
 import android.util.AtomicFile
 import android.util.Log
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.File
 import java.nio.charset.StandardCharsets
+import java.util.UUID
+import org.json.JSONArray
+import org.json.JSONObject
 
 enum class DiagnosticSeverity { INFO, WARNING, ERROR }
-data class DiagnosticIssue(val id: String, val component: String, val severity: DiagnosticSeverity, val title: String, val detail: String)
-data class DiagnosticEvent(
-    val id: String, val component: String, val severity: DiagnosticSeverity,
-    val title: String, val detail: String, val startedAtMs: Long,
-    val lastSeenAtMs: Long, val resolvedAtMs: Long?
+
+data class DiagnosticIssue(
+    val id: String,
+    val component: String,
+    val severity: DiagnosticSeverity,
+    val title: String,
+    val detail: String
 )
 
+data class DiagnosticEvent(
+    val id: String,
+    val component: String,
+    val severity: DiagnosticSeverity,
+    val title: String,
+    val detail: String,
+    val startedAtMs: Long,
+    val lastSeenAtMs: Long,
+    val resolvedAtMs: Long?,
+    /** Stable reason code; [id] identifies this particular active period. */
+    val issueId: String = id
+)
+
+/**
+ * Persists user-facing status transitions. Raw technical errors belong in
+ * [DiagnosticLog] and must not be added here one occurrence at a time.
+ */
 object DiagnosticEventStore {
     private const val FILE_NAME = "structured-events.json"
     private const val RETENTION_HOURS = 1
     private const val RETENTION_MS = RETENTION_HOURS * 60L * 60L * 1_000L
+    internal const val MAX_EVENTS = 200
     private const val TAG = "OH-DiagnosticStore"
     private val lock = Any()
     @Volatile private var file: File? = null
@@ -34,75 +55,105 @@ object DiagnosticEventStore {
         val target = File(directory, FILE_NAME)
         if (file?.absolutePath != target.absolutePath) readFailed = false
         file = target
-        pruneLocked(System.currentTimeMillis())
+        val existing = readLocked(target)
+        val retained = retainWindow(existing, System.currentTimeMillis())
+        if (retained != existing) writeLocked(target, retained)
     }
 
-    fun updateActiveIssues(issues: List<DiagnosticIssue>) = synchronized(lock) {
-        val target = file ?: return@synchronized
-        val now = System.currentTimeMillis()
-        val events = readLocked(target).associateBy { it.id }.toMutableMap()
-        val activeIds = issues.map { it.id }.toSet()
-        issues.forEach { issue ->
-            val oldActive = events[issue.id]?.takeIf { it.resolvedAtMs == null }
-            events[issue.id] = DiagnosticEvent(
-                issue.id, issue.component, issue.severity, issue.title, issue.detail,
-                oldActive?.startedAtMs ?: now, now, null
-            )
-        }
-        events.values.toList().forEach { event ->
-            if (event.resolvedAtMs == null && !event.id.startsWith("archive.") && event.id !in activeIds) {
-                events[event.id] = event.copy(resolvedAtMs = now)
-            }
-        }
-        writeLocked(target, retainLocked(events.values, now))
-    }
-
-    fun report(issue: DiagnosticIssue) = synchronized(lock) {
-        val target = file ?: return@synchronized
-        val now = System.currentTimeMillis()
-        val events = readLocked(target).associateBy { it.id }.toMutableMap()
-        val oldActive = events[issue.id]?.takeIf { it.resolvedAtMs == null }
-        events[issue.id] = DiagnosticEvent(
-            issue.id, issue.component, issue.severity, issue.title, issue.detail,
-            oldActive?.startedAtMs ?: now, now, null
-        )
-        writeLocked(target, retainLocked(events.values, now))
-    }
-
-    fun recordOccurrence(issue: DiagnosticIssue) = synchronized(lock) {
-        val target = file ?: return@synchronized
-        val now = System.currentTimeMillis()
-        val events = readLocked(target).toMutableList()
-        events += DiagnosticEvent(
-            "${issue.id}.${java.util.UUID.randomUUID()}", issue.component, issue.severity,
-            issue.title, issue.detail, now, now, now
-        )
-        writeLocked(target, retainLocked(events, now))
-    }
-
-    fun resolve(id: String) = synchronized(lock) {
-        val target = file ?: return@synchronized
-        val now = System.currentTimeMillis()
-        val updated = readLocked(target).map {
-            if (it.id == id && it.resolvedAtMs == null) it.copy(resolvedAtMs = now) else it
-        }
-        writeLocked(target, retainLocked(updated, now))
-    }
-
-    fun snapshot(): List<DiagnosticEvent> = synchronized(lock) {
+    /**
+     * Reconciles the complete active issue set. Repeating an unchanged issue is
+     * a no-op; resolving and later reactivating it creates two distinct periods.
+     */
+    fun replaceActiveIssues(
+        issues: List<DiagnosticIssue>,
+        now: Long = System.currentTimeMillis()
+    ): List<DiagnosticEvent> = synchronized(lock) {
         val target = file ?: return@synchronized emptyList()
-        pruneLocked(System.currentTimeMillis())
-        readLocked(target).sortedByDescending { it.startedAtMs }
+        val existing = readLocked(target)
+        val updated = reconcileEvents(existing, issues, now)
+        if (updated != existing) writeLocked(target, updated)
+        updated
     }
 
-    private fun retainLocked(events: Collection<DiagnosticEvent>, now: Long): List<DiagnosticEvent> {
+    fun snapshot(now: Long = System.currentTimeMillis()): List<DiagnosticEvent> = synchronized(lock) {
+        val target = file ?: return@synchronized emptyList()
+        val existing = readLocked(target)
+        val retained = retainWindow(existing, now)
+        if (retained != existing) writeLocked(target, retained)
+        retained
+    }
+
+    internal fun reconcileEvents(
+        existing: List<DiagnosticEvent>,
+        activeIssues: List<DiagnosticIssue>,
+        now: Long
+    ): List<DiagnosticEvent> {
+        val wanted = LinkedHashMap<String, DiagnosticIssue>()
+        activeIssues.forEach { issue -> wanted.putIfAbsent(issue.id, issue) }
+
+        val resolved = existing.filter { it.resolvedAtMs != null }.toMutableList()
+        existing.filter { it.resolvedAtMs == null }
+            .groupBy { it.issueId }
+            .forEach { (issueId, periods) ->
+                val currentPeriod = periods.maxByOrNull { it.startedAtMs } ?: return@forEach
+                periods.filterNot { it.id == currentPeriod.id }.forEach { duplicate ->
+                    resolved += duplicate.copy(lastSeenAtMs = now, resolvedAtMs = now)
+                }
+
+                val issue = wanted.remove(issueId)
+                if (issue == null) {
+                    resolved += currentPeriod.copy(lastSeenAtMs = now, resolvedAtMs = now)
+                } else {
+                    val metadataChanged =
+                        currentPeriod.component != issue.component ||
+                            currentPeriod.severity != issue.severity ||
+                            currentPeriod.title != issue.title ||
+                            currentPeriod.detail != issue.detail
+                    if (metadataChanged) {
+                        resolved += currentPeriod.copy(lastSeenAtMs = now, resolvedAtMs = now)
+                        resolved += newEvent(issue, now)
+                    } else {
+                        resolved += currentPeriod
+                    }
+                }
+            }
+
+        wanted.values.forEach { issue ->
+            resolved += newEvent(issue, now)
+        }
+        return retainWindow(resolved, now)
+    }
+
+    private fun newEvent(issue: DiagnosticIssue, now: Long) = DiagnosticEvent(
+        id = "${issue.id}.${UUID.randomUUID()}",
+        issueId = issue.id,
+        component = issue.component,
+        severity = issue.severity,
+        title = issue.title,
+        detail = issue.detail,
+        startedAtMs = now,
+        lastSeenAtMs = now,
+        resolvedAtMs = null
+    )
+
+    private fun retainWindow(
+        events: List<DiagnosticEvent>,
+        now: Long
+    ): List<DiagnosticEvent> {
         val cutoff = now - RETENTION_MS
-        return events.filter { maxOf(it.lastSeenAtMs, it.resolvedAtMs ?: 0L) >= cutoff }
-    }
-
-    private fun pruneLocked(now: Long) {
-        val target = file ?: return
-        writeLocked(target, retainLocked(readLocked(target), now))
+        val active = events.filter { it.resolvedAtMs == null }
+            .sortedByDescending { it.startedAtMs }
+        val resolvedCapacity = (MAX_EVENTS - active.size).coerceAtLeast(0)
+        val resolved = events.asSequence()
+            .filter { event ->
+                val resolvedAt = event.resolvedAtMs
+                resolvedAt != null && maxOf(event.lastSeenAtMs, resolvedAt) >= cutoff
+            }
+            .sortedByDescending { it.resolvedAtMs }
+            .take(resolvedCapacity)
+            .toList()
+        // Active problems are never hidden merely because they started over an hour ago.
+        return (active + resolved).sortedByDescending { it.startedAtMs }
     }
 
     private fun readLocked(target: File): List<DiagnosticEvent> {
@@ -112,7 +163,11 @@ object DiagnosticEventStore {
             decodePayload(String(bytes, StandardCharsets.UTF_8))
         }.getOrElse {
             readFailed = true
-            Log.e(TAG, "Could not read structured diagnostic history; writes are suspended to protect the existing file", it)
+            Log.e(
+                TAG,
+                "Could not read structured diagnostic history; writes are suspended to protect the existing file",
+                it
+            )
             emptyList()
         }
     }
@@ -125,10 +180,13 @@ object DiagnosticEventStore {
             val item = array.opt(index) as? JSONObject
                 ?: throw org.json.JSONException("Event at index $index is not an object")
             val id = requiredString(item, "id")
+            val issueId = optionalString(item, "issueId") ?: id
             val component = requiredString(item, "component")
             val severityName = requiredString(item, "severity")
             val severity = runCatching { DiagnosticSeverity.valueOf(severityName) }
-                .getOrElse { throw org.json.JSONException("Invalid severity at index $index: $severityName") }
+                .getOrElse {
+                    throw org.json.JSONException("Invalid severity at index $index: $severityName")
+                }
             val title = requiredString(item, "title")
             val detail = requiredString(item, "detail", allowBlank = true)
             val startedAtMs = requiredTimestamp(item, "startedAtMs")
@@ -142,12 +200,22 @@ object DiagnosticEventStore {
                 throw org.json.JSONException("Duplicate event id at index $index: $id")
             }
             events += DiagnosticEvent(
-                id, component, severity, title, detail,
-                startedAtMs, lastSeenAtMs, resolvedAtMs
+                id = id,
+                issueId = issueId,
+                component = component,
+                severity = severity,
+                title = title,
+                detail = detail,
+                startedAtMs = startedAtMs,
+                lastSeenAtMs = lastSeenAtMs,
+                resolvedAtMs = resolvedAtMs
             )
         }
         return events
     }
+
+    private fun optionalString(item: JSONObject, name: String): String? =
+        (item.opt(name) as? String)?.takeIf { it.isNotBlank() }
 
     private fun requiredString(
         item: JSONObject,
@@ -174,7 +242,10 @@ object DiagnosticEventStore {
 
     private fun writeLocked(target: File, events: List<DiagnosticEvent>) {
         if (readFailed) {
-            Log.e(TAG, "Structured diagnostic history was not changed because its existing file could not be read")
+            Log.e(
+                TAG,
+                "Structured diagnostic history was not changed because its existing file could not be read"
+            )
             return
         }
         val payload = runCatching {
@@ -182,6 +253,7 @@ object DiagnosticEventStore {
             events.forEach { event ->
                 array.put(JSONObject().apply {
                     put("id", event.id)
+                    put("issueId", event.issueId)
                     put("component", event.component)
                     put("severity", event.severity.name)
                     put("title", event.title)

@@ -370,9 +370,15 @@ object MonitorDataStore {
         val recoveryEligible = SettingsRepository.settings.first().monitoringEnabled
         MarketCycleStore.record(attempt, recoveryEligible)
 
-        state.infoHealth = attempt.info.toHealth(state.infoHealth.lastSuccessMs)
-        state.priceHealth = attempt.price.toHealth(state.priceHealth.lastSuccessMs)
-        state.bestHealth = attempt.best.toHealth(state.bestHealth.lastSuccessMs)
+        val previousInfoHealth = state.infoHealth
+        val previousPriceHealth = state.priceHealth
+        val previousBestHealth = state.bestHealth
+        state.infoHealth = attempt.info.toHealth(previousInfoHealth.lastSuccessMs)
+        state.priceHealth = attempt.price.toHealth(previousPriceHealth.lastSuccessMs)
+        state.bestHealth = attempt.best.toHealth(previousBestHealth.lastSuccessMs)
+        logAttemptTransition(state.symbol, "GetInstrumentInfo", previousInfoHealth, attempt.info)
+        logAttemptTransition(state.symbol, "ClosingPriceInfo", previousPriceHealth, attempt.price)
+        logAttemptTransition(state.symbol, "BestLimits", previousBestHealth, attempt.best)
 
         // Apply each successfully parsed endpoint independently. A failure in one
         // endpoint must not discard valid price or order-book data from its siblings.
@@ -400,9 +406,6 @@ object MonitorDataStore {
         )
 
         if (!attempt.complete) {
-            logAttemptFailure(state.symbol, "GetInstrumentInfo", attempt.info)
-            logAttemptFailure(state.symbol, "ClosingPriceInfo", attempt.price)
-            logAttemptFailure(state.symbol, "BestLimits", attempt.best)
             DiagnosticLog.w(
                 TAG,
                 "SNAPSHOT_PARTIAL cycle_id=$cycleId symbol=${state.symbol} insCode=$insCode; valid endpoint data published, queue analysis skipped"
@@ -467,13 +470,25 @@ object MonitorDataStore {
             lastAttemptMs = finishedAtMs
         )
 
-    private fun logAttemptFailure(symbol: String, api: String, result: ApiAttemptStatus) {
-        if (result.success) return
-        DiagnosticLog.e(
-            TAG,
-            "API_FAILURE symbol=$symbol api=$api url=${result.url} http=${result.httpCode ?: "UNAVAILABLE"} " +
-                "exception=${result.exceptionClass} message=${result.errorMessage} causes=${result.causeChain}"
-        )
+    private fun logAttemptTransition(
+        symbol: String,
+        api: String,
+        previous: ApiHealth,
+        result: ApiAttemptStatus
+    ) {
+        if (result.success) {
+            if (previous.status == DataFreshness.ERROR) {
+                DiagnosticLog.i(TAG, "API_RECOVERED symbol=$symbol api=$api")
+            }
+            return
+        }
+        if (previous.status != DataFreshness.ERROR || previous.lastAttemptMs == null) {
+            DiagnosticLog.e(
+                TAG,
+                "API_FAILURE symbol=$symbol api=$api url=${result.url} http=${result.httpCode ?: "UNAVAILABLE"} " +
+                    "exception=${result.exceptionClass} message=${result.errorMessage} causes=${result.causeChain}"
+            )
+        }
     }
 
     private fun logResult(symbol: String, api: String, result: Result<*>) {

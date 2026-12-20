@@ -5,7 +5,6 @@ import android.provider.Settings
 import ir.miaad.optionheatmap.core.alerts.AlertCenter
 import ir.miaad.optionheatmap.core.data.WatchlistRepository
 import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
-import ir.miaad.optionheatmap.core.diagnostics.DiagnosticIssue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -86,7 +85,6 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
     var historyOpen by remember { mutableStateOf(false) }
     var watchlistOpen by remember { mutableStateOf(false) }
     var doctorOpen by remember { mutableStateOf(false) }
-    var doctorIssues by remember { mutableStateOf(emptyList<DiagnosticIssue>()) }
     var selectedSymbol by remember { mutableStateOf<MonitorRow?>(null) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -145,14 +143,11 @@ fun AppShell(onExportDiagnostic: () -> Unit) {
                 Column(Modifier.fillMaxSize().systemBarsPadding()) {
                     CompactTsetmcStatusBar(
                         snapshots = snapshots,
-                        settings = settings,
-                        watchlist = watchlist,
-                        onOpenDoctor = { issues -> doctorIssues = issues; doctorOpen = true },
-                        onIssuesChanged = { doctorIssues = it }
+                        onOpenDoctor = { doctorOpen = true }
                     )
                     Box(Modifier.weight(1f)) {
                         when {
-                            doctorOpen -> DoctorScreen(currentIssues = doctorIssues, onBack = { doctorOpen = false })
+                            doctorOpen -> DoctorScreen(onBack = { doctorOpen = false })
                             calendarOpen -> CalendarScreen(onBack = { calendarOpen = false })
                             settingsOpen -> SettingsScreen(
                                 settings = settings,

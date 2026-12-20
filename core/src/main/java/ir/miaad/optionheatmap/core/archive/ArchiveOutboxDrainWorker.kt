@@ -1,9 +1,9 @@
 package ir.miaad.optionheatmap.core.archive
 
 import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
-import ir.miaad.optionheatmap.core.diagnostics.DiagnosticEventStore
 import ir.miaad.optionheatmap.core.diagnostics.DiagnosticIssue
 import ir.miaad.optionheatmap.core.diagnostics.DiagnosticSeverity
+import ir.miaad.optionheatmap.core.diagnostics.DiagnosticStatusCenter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -119,7 +119,7 @@ class ArchiveOutboxDrainWorker(
             while (true) {
                 val batch = queue.pending(batchSize)
                 if (batch.isEmpty()) {
-                    DiagnosticEventStore.resolve("archive.outbox.$name")
+                    DiagnosticStatusCenter.resolveExternalIssue("archive.outbox.$name")
                     if (committedCount > 0) DiagnosticLog.i("OH-ArchiveOutbox", "OUTBOX_LANE_DRAINED lane=$name committed=$committedCount")
                     return
                 }
@@ -139,7 +139,7 @@ class ArchiveOutboxDrainWorker(
                                     "day=${item.symbolSnapshot.day.dayKey} minuteIndex=${ArchiveTimePolicy.positionAt(item.observation.timestampMs)?.minuteIndex} " +
                                     "symbol=${item.observation.symbol} insCode=${item.observation.insCode} timestampMs=${item.observation.timestampMs}"
                                 DiagnosticLog.e("OH-ArchiveOutbox", detail)
-                                DiagnosticEventStore.report(DiagnosticIssue(
+                                DiagnosticStatusCenter.reportExternalIssue(DiagnosticIssue(
                                     "archive.outbox.$name", "صف آرشیو", DiagnosticSeverity.ERROR,
                                     "ثبت داده در آرشیو متوقف شده است", detail
                                 ))
@@ -153,7 +153,7 @@ class ArchiveOutboxDrainWorker(
                             "day=${item.symbolSnapshot.day.dayKey} minuteIndex=${ArchiveTimePolicy.positionAt(item.observation.timestampMs)?.minuteIndex} " +
                             "symbol=${item.observation.symbol} insCode=${item.observation.insCode} timestampMs=${item.observation.timestampMs}: ${error.message}"
                         DiagnosticLog.e("OH-ArchiveOutbox", detail, error)
-                        DiagnosticEventStore.report(DiagnosticIssue(
+                        DiagnosticStatusCenter.reportExternalIssue(DiagnosticIssue(
                             "archive.outbox.$name", "صف آرشیو", DiagnosticSeverity.ERROR,
                             "ثبت داده در آرشیو ناموفق است", detail
                         ))
@@ -166,7 +166,7 @@ class ArchiveOutboxDrainWorker(
         } catch (error: Exception) {
             val detail = "Could not read pending rows lane=$name: ${error.message}"
             DiagnosticLog.e("OH-ArchiveOutbox", detail, error)
-            DiagnosticEventStore.report(DiagnosticIssue(
+            DiagnosticStatusCenter.reportExternalIssue(DiagnosticIssue(
                 "archive.outbox.$name", "صف آرشیو", DiagnosticSeverity.ERROR,
                 "خواندن صف آرشیو ناموفق است", detail
             ))

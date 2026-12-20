@@ -20,7 +20,7 @@ import ir.miaad.optionheatmap.core.archive.ArchiveOutboxDrainWorker
 import ir.miaad.optionheatmap.core.archive.ArchiveOutboxQueues
 import ir.miaad.optionheatmap.core.archive.ArchiveStorage
 import ir.miaad.optionheatmap.core.diagnostics.DiagnosticLog
-import ir.miaad.optionheatmap.core.diagnostics.DiagnosticEventStore
+import ir.miaad.optionheatmap.core.diagnostics.DiagnosticStatusCenter
 import ir.miaad.optionheatmap.core.calendar.WorkCalendarRepository
 import ir.miaad.optionheatmap.core.monitor.MonitorDataStore
 import ir.miaad.optionheatmap.core.network.ConnectionRecoveryController
@@ -40,6 +40,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -96,6 +99,8 @@ class DataSyncService : Service() {
         private var startRequestPending = false
         private var serviceInstanceActive = false
         private var serviceStopping = false
+        private val mutableServiceActive = MutableStateFlow(false)
+        val serviceActive: StateFlow<Boolean> = mutableServiceActive.asStateFlow()
         private var restartRequestedAfterStop = false
         // In-process ordering fence for Start requests racing validated notification Stops.
         private var lifecycleCommandGeneration = 0L
@@ -159,18 +164,19 @@ class DataSyncService : Service() {
     override fun onCreate() {
         super.onCreate()
         DiagnosticLog.initialize(this)
-        DiagnosticEventStore.initialize(this)
         DiagnosticLog.i("OH-DataSync", "SERVICE_CREATED")
         synchronized(lifecycleLock) {
             serviceInstanceActive = true
             serviceStopping = false
             startRequestPending = false
         }
+        mutableServiceActive.value = true
         SettingsRepository.initialize(this)
         WatchlistRepository.initialize(this)
         WorkCalendarRepository.initialize(this)
         startCalendarRefresh()
         MonitorDataStore.initialize(this)
+        DiagnosticStatusCenter.initialize(this)
         AlertCenter.initialize(this)
         createNotificationChannel()
         acquireWakeLock()
@@ -388,6 +394,7 @@ class DataSyncService : Service() {
                 restartRequestedAfterStop = false
             }
             serviceStopping = true
+            mutableServiceActive.value = false
             pendingStopRequest = StopRequest(reason, startId, expectedRevision)
 
             if (!cleanupOwnerActive && !cleanupFinalizing) {
@@ -427,6 +434,7 @@ class DataSyncService : Service() {
                                 cleanupOwnerActive = false
                                 cleanupJob = null
                                 serviceStopping = false
+                                mutableServiceActive.value = true
                                 released = true
                             }
                         }
@@ -612,6 +620,7 @@ class DataSyncService : Service() {
 
     private suspend fun resumeAfterSupersededStop() {
         if (androidTimeoutReached) return
+        mutableServiceActive.value = true
         notificationCommandRevision = SettingsRepository.readMonitoringCommandRevision()
         runCatching { SettingsRepository.markMonitoringServiceStarted() }
             .onFailure { DiagnosticLog.e("OH-DataSync", "Could not persist resumed service state", it) }
@@ -694,6 +703,7 @@ class DataSyncService : Service() {
             serviceStopping = true
             pendingStopRequest = null
         }
+        mutableServiceActive.value = false
 
         // Timeout is an independent finalizer, even if a user-stop cleanup already
         // owns teardown. All cleanup is inside this independent scope so an earlier
@@ -751,6 +761,7 @@ class DataSyncService : Service() {
         // Close the start window before cancelling scopes. A concurrent Start either
         // observes this state and queues a restart, or observes the inactive state below.
         synchronized(lifecycleLock) { serviceStopping = true }
+        mutableServiceActive.value = false
         pollingJob?.cancel()
         calendarRefreshJob?.cancel()
         calendarRefreshJob = null

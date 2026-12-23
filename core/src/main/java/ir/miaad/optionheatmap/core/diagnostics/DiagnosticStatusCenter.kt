@@ -93,6 +93,12 @@ object DiagnosticStatusCenter {
     private const val CALENDAR_REFRESH_INTERVAL_MS = 24L * 60L * 60L * 1_000L
     private const val STATUS_TICK_MS = 5_000L
     private const val HISTORY_PRUNE_INTERVAL_MS = 60_000L
+    private val TRACKED_OUTBOX_ISSUE_IDS = setOf(
+        "archive.outbox.FLOW_SHORT",
+        "archive.outbox.FLOW_MID",
+        "archive.outbox.SMART_MONEY_SHORT",
+        "archive.outbox.SMART_MONEY_MID"
+    )
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val mutableStatus = MutableStateFlow(DiagnosticStatus())
@@ -114,17 +120,7 @@ object DiagnosticStatusCenter {
                     DiagnosticEventStore.snapshot()
                 }
                 mutableHistory.value = restored
-                externalIssues.value = restored.asSequence()
-                    .filter { it.resolvedAtMs == null && it.issueId.startsWith("archive.") }
-                    .associate { event ->
-                        event.issueId to DiagnosticIssue(
-                            event.issueId,
-                            event.component,
-                            event.severity,
-                            event.title,
-                            event.detail
-                        )
-                    }
+                externalIssues.value = restorableExternalIssues(restored)
                 observeRuntime()
             }
             scope.launch {
@@ -137,6 +133,32 @@ object DiagnosticStatusCenter {
             }
         }
     }
+
+    /**
+     * Only active lane problems that still have a live owner are restored.
+     * Legacy archive events without a current producer are resolved by the
+     * first reconciliation instead of remaining active forever after upgrade.
+     */
+    internal fun restorableExternalIssues(
+        restored: List<DiagnosticEvent>
+    ): Map<String, DiagnosticIssue> = restored.asSequence()
+        .filter { it.resolvedAtMs == null && it.issueId in TRACKED_OUTBOX_ISSUE_IDS }
+        .associate { event ->
+            event.issueId to DiagnosticIssue(
+                event.issueId,
+                event.component,
+                event.severity,
+                event.title,
+                event.detail
+            )
+        }
+
+    internal fun mergeExternalIssues(
+        evaluated: List<DiagnosticIssue>,
+        external: Collection<DiagnosticIssue>,
+        monitoringRequested: Boolean
+    ): List<DiagnosticIssue> =
+        if (monitoringRequested) evaluated + external else evaluated
 
     fun reportExternalIssue(issue: DiagnosticIssue) {
         externalIssues.update { current ->
@@ -201,7 +223,11 @@ object DiagnosticStatusCenter {
                     nowMs = runtimeValue.nowMs
                 )
             )
-            evaluated + external.values
+            mergeExternalIssues(
+                evaluated,
+                external.values,
+                baseValue.settings.monitoringRequested
+            )
         }.collect(::publish)
     }
 

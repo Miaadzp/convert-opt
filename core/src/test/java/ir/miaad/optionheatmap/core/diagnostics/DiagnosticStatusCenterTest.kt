@@ -81,6 +81,76 @@ class DiagnosticStatusCenterTest {
         assertFalse(issues.any { it.id.contains(".1") || it.id.contains(".2") })
     }
 
+    @Test
+    fun onlyKnownOutboxLanesAreRestoredAsExternalIssues() {
+        val activeLane = event(
+            id = "archive.outbox.FLOW_SHORT.period-1",
+            issueId = "archive.outbox.FLOW_SHORT"
+        )
+        val legacyArchive = event(
+            id = "archive.integrity",
+            issueId = "archive.integrity"
+        )
+        val resolvedLane = event(
+            id = "archive.outbox.FLOW_MID.period-1",
+            issueId = "archive.outbox.FLOW_MID",
+            resolvedAtMs = 2_000L
+        )
+
+        val restored = DiagnosticStatusCenter.restorableExternalIssues(
+            listOf(activeLane, legacyArchive, resolvedLane)
+        )
+
+        assertEquals(setOf("archive.outbox.FLOW_SHORT"), restored.keys)
+    }
+
+    @Test
+    fun disabledMonitoringHidesExternalIssues() {
+        val evaluated = DiagnosticStatusCenter.evaluate(
+            baseInput(settings = AppSettings(monitoringRequested = false))
+        )
+        val external = DiagnosticIssue(
+            "archive.outbox.FLOW_SHORT",
+            "صف آرشیو",
+            DiagnosticSeverity.ERROR,
+            "ثبت داده در آرشیو متوقف شده است",
+            "detail"
+        )
+
+        assertEquals(
+            listOf("monitoring.off"),
+            DiagnosticStatusCenter.mergeExternalIssues(
+                evaluated,
+                listOf(external),
+                monitoringRequested = false
+            ).map { it.id }
+        )
+        assertEquals(
+            listOf("archive.outbox.FLOW_SHORT"),
+            DiagnosticStatusCenter.mergeExternalIssues(
+                DiagnosticStatusCenter.evaluate(baseInput()),
+                listOf(external),
+                monitoringRequested = true
+            ).map { it.id }
+        )
+    }
+
+    private fun event(
+        id: String,
+        issueId: String,
+        resolvedAtMs: Long? = null
+    ) = DiagnosticEvent(
+        id = id,
+        issueId = issueId,
+        component = "صف آرشیو",
+        severity = DiagnosticSeverity.ERROR,
+        title = "ثبت داده در آرشیو متوقف شده است",
+        detail = "detail",
+        startedAtMs = 1_000L,
+        lastSeenAtMs = 1_000L,
+        resolvedAtMs = resolvedAtMs
+    )
+
     private fun baseInput(
         settings: AppSettings = AppSettings(monitoringRequested = true),
         watchlist: List<WatchlistItem> = emptyList(),
